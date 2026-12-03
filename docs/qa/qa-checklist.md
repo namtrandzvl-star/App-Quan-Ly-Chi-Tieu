@@ -17,6 +17,17 @@ người dùng thật, không dùng sao kê hay thông báo ngân hàng thật.
   tính **đúng một lần** dù khớp nhiều tag.
 - Hai giao dịch cùng số tiền nhưng khác ID là hai giao dịch riêng, đều được tính.
 
+## Điều kiện chuẩn bị
+
+- **QA-01 và QA-02 — dữ liệu cô lập:** chạy hai ca này trên dữ liệu cô lập, không nạp toàn
+  bộ fixture. Chỉ nạp đúng các giao dịch ghi trong phần Chuẩn bị của từng ca, để tổng hiển
+  thị chỉ phản ánh các giao dịch đó.
+- **QA-02:** nạp trước tx-005 (chi 50.000 ₫) và tx-006 (chi 250.000 ₫) rồi mới nhập tx-017;
+  tổng chi khi đó là 300.000 ₫ thì chênh lệch ngày 01/12 mới là 1.700.000 ₫.
+- **QA-03 đến QA-15 — khôi phục fixture gốc trước mỗi ca:** trước khi chạy từng ca, khôi
+  phục lại toàn bộ fixture gốc (17 giao dịch). Việc đổi tag ở QA-04 hay xóa toàn bộ dữ liệu
+  ở QA-14 không được ảnh hưởng đến ca chạy sau.
+
 ## Danh mục mẫu
 
 | Danh mục | Dùng cho |
@@ -56,19 +67,24 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-01 — Nhập tay một giao dịch chi
 
-- **Thao tác:** Thêm giao dịch chi 75.000 ₫, danh mục “Ăn uống”, tag “Công việc” + “Cà phê”,
-  ngày 30/11/2026 lúc 00:05 (theo mẫu tx-002).
+- **Chuẩn bị:** Dùng dữ liệu cô lập, chỉ nhập giao dịch trong ca này.
+- **Thao tác:** Thêm giao dịch chi 75.000 ₫, danh mục “Ăn uống”, nhập đủ 3 tag “Công việc”,
+  “Cà phê”, “Ăn sáng”, ngày 30/11/2026 lúc 00:05 (theo mẫu tx-002).
 - **Kết quả mong đợi:** Giao dịch lưu được và xuất hiện trong danh sách ngày 30/11; tổng chi
-  ngày 30/11 tăng đúng 75.000 ₫; số tiền hiển thị dạng 75.000 ₫.
+  ngày 30/11 là 75.000 ₫; số tiền hiển thị dạng 75.000 ₫.
 
 ### QA-02 — Nhập tay một giao dịch thu
 
+- **Chuẩn bị:** Dùng dữ liệu cô lập. Nạp trước tx-005 (chi 50.000 ₫) và tx-006
+  (chi 250.000 ₫) rồi mới nhập tx-017.
 - **Thao tác:** Thêm giao dịch thu 2.000.000 ₫, danh mục “Thu nhập”, ngày 01/12/2026
   (theo mẫu tx-017).
 - **Kết quả mong đợi:** Giao dịch lưu được; tổng thu ngày 01/12 là 2.000.000 ₫ và chênh lệch
   ngày là 1.700.000 ₫.
 
 ### QA-03 — Đổi danh mục của giao dịch chưa phân loại
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** Mở giao dịch 99.000 ₫ ngày 03/12/2026 đang ở “Chưa phân loại” (tx-010),
   đổi danh mục sang “Ăn uống” rồi lưu.
@@ -77,6 +93,8 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-04 — Giao dịch nhiều tag
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Mở giao dịch tx-002 (75.000 ₫, tag “Công việc”, “Cà phê”, “Ăn sáng”),
   kiểm tra danh sách tag rồi sửa tag: bỏ “Ăn sáng”, thêm “Gia đình”.
 - **Kết quả mong đợi:** Cả ba tag ban đầu đều hiển thị; sau khi sửa chỉ còn “Công việc”,
@@ -84,19 +102,28 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-05 — Lọc nhiều tag chỉ tính một lần
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Trong tuần 30/11–06/12/2026, lọc tag “Cà phê” và “Ăn sáng” cùng lúc.
 - **Kết quả mong đợi:** Chỉ một giao dịch tx-002 xuất hiện; tổng chi của kết quả lọc là
   75.000 ₫ (không phải 150.000 ₫).
 
 ### QA-06 — Lọc theo loại giao dịch
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Trong tuần 30/11–06/12/2026, lần lượt lọc loại Thu, Chi, Chuyển nội bộ.
-- **Kết quả mong đợi:** Lọc Thu chỉ thấy tx-003 và tx-017 (tổng thu 4.000.000 ₫); lọc Chi
-  thấy 8 giao dịch tx-002, tx-004, tx-005, tx-006, tx-007, tx-010, tx-012, tx-013,
-  tổng chi 1.354.000 ₫; lọc Chuyển nội bộ thấy tx-008 (500.000 ₫)
+- **Kết quả mong đợi:** Lọc Thu hiển thị các khoản thu đã xác nhận tx-003 và tx-017
+  (tổng thu 4.000.000 ₫); khoản thu chờ duyệt tx-011 (300.000 ₫) vẫn hiển thị trong danh
+  sách với chỉ báo chờ duyệt riêng nhưng không cộng vào tổng. Lọc Chi hiển thị 8 giao dịch
+  chi đã xác nhận tx-002, tx-004, tx-005, tx-006, tx-007, tx-010, tx-012, tx-013
+  (tổng chi 1.354.000 ₫); khoản chi chờ duyệt tx-009 (180.000 ₫) vẫn hiển thị với chỉ báo
+  chờ duyệt riêng nhưng không cộng vào tổng. Lọc Chuyển nội bộ thấy tx-008 (500.000 ₫)
   nhưng tổng thu/chi/chênh lệch đều bằng 0.
 
 ### QA-07 — Lọc theo kỳ ngày, tuần, tháng
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** Xem lần lượt ngày 01/12/2026, tuần 30/11–06/12/2026 và tháng 12/2026.
 - **Kết quả mong đợi:** Tổng thu/chi/chênh lệch khớp bảng “Tổng mong đợi” ở trên:
@@ -104,6 +131,8 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
   tháng 2.000.000 / 1.159.000 / 841.000 ₫.
 
 ### QA-08 — Mốc qua ngày và qua tháng
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** So sánh ngày 30/11 với ngày 01/12, và tháng 11 với tháng 12.
 - **Kết quả mong đợi:** tx-004 (350.000 ₫, 30/11 lúc 23:58) thuộc ngày 30/11 và tháng 11,
@@ -113,6 +142,8 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-09 — Mốc đầu tuần (thứ Hai) và cuối tuần
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Xem tuần 30/11–06/12/2026, kiểm tra giao dịch đầu tuần và cuối tuần.
 - **Kết quả mong đợi:** tx-002 (30/11 lúc 00:05, thứ Hai) thuộc tuần này; tx-013
   (06/12 lúc 23:59, Chủ nhật) vẫn thuộc tuần này; tx-014 (07/12 lúc 00:01, thứ Hai tuần
@@ -121,11 +152,15 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-10 — Mốc cuối tháng và đầu năm
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Xem tháng 12/2026, kiểm tra giao dịch cuối tháng và đầu tháng sau.
 - **Kết quả mong đợi:** tx-015 (150.000 ₫, 31/12 lúc 23:55) thuộc tháng 12; tx-016
   (1.000.000 ₫, 01/01/2027 lúc 00:05) không thuộc tháng 12.
 
 ### QA-11 — Hai khoản cùng số tiền
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** Tìm các khoản 250.000 ₫ trong tháng 12 (tx-006 ngày 01/12 và tx-007
   ngày 02/12) và các khoản thu 2.000.000 ₫ (tx-003 ngày 30/11 và tx-017 ngày 01/12).
@@ -135,6 +170,8 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-12 — Giao dịch chờ duyệt nằm ngoài tổng
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Xem tuần 30/11–06/12/2026, tìm tx-009 (chi 180.000 ₫, chờ duyệt) và
   tx-011 (thu 300.000 ₫, chờ duyệt).
 - **Kết quả mong đợi:** Hai giao dịch này có chỉ báo “chờ duyệt”/“cần xem lại” riêng và
@@ -143,11 +180,15 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
 
 ### QA-13 — Chuyển nội bộ chỉ xuất hiện trong lịch sử
 
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
+
 - **Thao tác:** Xem ngày 01/12/2026 và tháng 12/2026, tìm tx-008 (chuyển 500.000 ₫).
 - **Kết quả mong đợi:** tx-008 xuất hiện trong lịch sử giao dịch và khi lọc loại Chuyển nội
   bộ; tổng thu, tổng chi và chênh lệch của ngày và tháng không thay đổi vì khoản này.
 
 ### QA-14 — Dữ liệu trống
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** Xem ngày 20/12/2026 (không có giao dịch nào trong fixture). Sau đó xóa
   toàn bộ dữ liệu test (có xác nhận) và mở lại màn hình Tổng quan.
@@ -156,6 +197,8 @@ Lấy từ `expectedReports` trong fixture (đã tự tính lại độc lập t
   không còn giao dịch nào.
 
 ### QA-15 — Đối chiếu tổng từ fixture
+
+- **Chuẩn bị:** Khôi phục fixture gốc trước khi chạy ca này.
 
 - **Thao tác:** Nhập toàn bộ 17 giao dịch trong fixture vào bản test, rồi đối chiếu từng ca
   trong `expectedReports` (ngày, tuần, tháng, kết quả rỗng, lọc nhiều tag, lọc theo loại).
