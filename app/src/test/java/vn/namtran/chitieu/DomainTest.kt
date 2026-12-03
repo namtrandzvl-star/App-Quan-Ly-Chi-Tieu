@@ -49,6 +49,40 @@ class DomainTest {
         }
     }
 
+    @Test fun comparesDayAndMonthWithMixedTransactionTypes() {
+        val day = LocalDate.of(2026, 12, 3)
+        val previousDay = day.minusDays(1)
+        val todayAtNine = day.atTime(9, 0).atZone(VIETNAM).toInstant().toEpochMilli()
+        val yesterdayAtNine = previousDay.atTime(9, 0).atZone(VIETNAM).toInstant().toEpochMilli()
+        val entries = listOf(
+            Entry("meal", 350_000, Kind.EXPENSE, todayAtNine, "Ăn uống"),
+            Entry("salary", 1_200_000, Kind.INCOME, todayAtNine, "Thu nhập"),
+            Entry("travel", 125_000, Kind.EXPENSE, todayAtNine, "Đi lại"),
+            Entry("electricity", 280_000, Kind.EXPENSE, yesterdayAtNine, "Hóa đơn"),
+            Entry("savings", 200_000, Kind.TRANSFER, yesterdayAtNine, "Chuyển nội bộ")
+        )
+
+        val daily = summarize(entries, Interval.DAY.period(day))
+        assertEquals(1_200_000L, daily.income)
+        assertEquals(475_000L, daily.expense)
+        assertEquals(725_000L, daily.net)
+        assertEquals(listOf("Ăn uống" to 350_000L, "Đi lại" to 125_000L), daily.expensesByCategory)
+
+        val previous = summarize(entries, Interval.DAY.period(previousDay))
+        assertEquals(0L, previous.income)
+        assertEquals(280_000L, previous.expense)
+        assertEquals(listOf("electricity"), previous.entries.map { it.id })
+
+        val monthly = summarize(entries, Interval.MONTH.period(day))
+        assertEquals(1_200_000L, monthly.income)
+        assertEquals(755_000L, monthly.expense)
+        assertEquals(445_000L, monthly.net)
+        assertEquals(
+            listOf("Ăn uống" to 350_000L, "Hóa đơn" to 280_000L, "Đi lại" to 125_000L),
+            monthly.expensesByCategory
+        )
+    }
+
     @Test fun periodUsesVietnamMondayAndExclusiveEnd() {
         val monday = LocalDate.of(2026, 11, 30)
         val week = Interval.WEEK.period(monday.plusDays(6))
