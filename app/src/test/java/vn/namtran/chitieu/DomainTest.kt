@@ -1,0 +1,95 @@
+package vn.namtran.chitieu
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+
+class DomainTest {
+    @Test fun museFixtureMatchesAllReports() {
+        val fixture = JSONObject(File(System.getProperty("qa.fixture")!!).readText())
+        val rows = fixture.getJSONArray("transactions")
+        val entries = List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            Entry(
+                id = row.getString("id"),
+                amount = row.getLong("amountVnd"),
+                type = Kind.valueOf(row.getString("type").uppercase()),
+                at = Instant.parse(row.getString("dateTime")).toEpochMilli(),
+                category = row.optString("category"),
+                tags = row.getJSONArray("tags").let { a -> List(a.length(), a::getString) },
+                pending = row.getString("status") == "pending"
+            )
+        }
+        val reports = fixture.getJSONArray("expectedReports")
+        assertEquals(9, reports.length())
+        for (i in 0 until reports.length()) {
+            val row = reports.getJSONObject(i)
+            val filter = row.optJSONObject("filters")
+            val tags = filter?.optJSONArray("tags")
+            val types = filter?.optJSONArray("types")
+            val selected = entries.filter { entry ->
+                (tags == null || (0 until tags.length()).any { tags.getString(it) in entry.tags }) &&
+                    (types == null || (0 until types.length()).any {
+                        types.getString(it).equals(entry.type.name, ignoreCase = true)
+                    })
+            }
+            val period = Period(
+                Instant.parse(row.getString("from")), Instant.parse(row.getString("toExclusive"))
+            )
+            val report = summarize(selected, period)
+            val name = row.getString("name")
+            assertEquals(name, row.getLong("expectedIncomeVnd"), report.income)
+            assertEquals(name, row.getLong("expectedExpenseVnd"), report.expense)
+            assertEquals(name, row.getLong("expectedNetVnd"), report.net)
+            val ids = row.getJSONArray("countedIds")
+            assertEquals(name, List(ids.length(), ids::getString).toSet(), report.entries.map { it.id }.toSet())
+        }
+    }
+
+    @Test fun periodUsesVietnamMondayAndExclusiveEnd() {
+        val monday = LocalDate.of(2026, 11, 30)
+        val week = Interval.WEEK.period(monday.plusDays(6))
+        assertEquals(Instant.parse("2026-11-29T17:00:00Z"), week.from)
+        assertTrue(week.includes(week.from.toEpochMilli()))
+        assertFalse(week.includes(week.until.toEpochMilli()))
+        assertEquals(Instant.parse("2026-12-06T17:00:00Z"), week.until)
+        assertEquals(LocalDate.of(2026, 10, 1), Interval.QUARTER.period(monday).from.atZone(VIETNAM).toLocalDate())
+    }
+
+    @Test fun notificationRequiresExplicitTransactionAmountAndExcludesOtp() {
+        val result = parseTransaction("Giao dịch: -75.000 VND. Số dư: 1.250.000 VND. Mã GD: ABC123")
+        assertEquals(75_000L, result?.amount)
+        assertEquals(Kind.EXPENSE, result?.type)
+        assertEquals("ABC123", result?.reference)
+        assertEquals(Kind.INCOME, parseTransaction("Bien dong: +100,000 VND")?.type)
+        assertNull(parseTransaction("OTP: 123456. Giao dịch: -75.000 VND"))
+        assertNull(parseTransaction("Giao dịch thất bại: -75.000 VND"))
+        assertNull(parseTransaction("Số dư: 150.000 VND"))
+        assertNull(parseTransaction("Giao dịch: -75,00 VND"))
+        assertNull(parseTransaction("Giao dịch: -75.000 VND và +50.000 VND"))
+    }
+
+    @Test fun repeatedTransactionTitleKeepsValidBodyAndStillRejectsOtp() {
+        assertEquals(75_000L, parseTransaction("Giao dịch", "Giao dịch: -75.000 VND")?.amount)
+        assertEquals(75_000L, parseTransaction("Biến động", "+75.000 VND")?.amount)
+        assertNull(parseTransaction("OTP", "Giao dịch: -75.000 VND"))
+        assertNull(parseTransaction("Giao dịch: -75.000 VND", "Giao dịch: +80.000 VND"))
+    }
+
+    @Test fun sameEventOrBankReferenceDeduplicatesWithoutMergingUnrelatedPayments() {
+        val scoped = ParsedTransaction(75_000, Kind.EXPENSE, "ABC123", "1234")
+        assertEquals(notificationFingerprint(scoped, "bank", "event1", 1), notificationFingerprint(scoped, "bank", "event2", 2))
+        assertNotEquals(notificationFingerprint(scoped, "bank", "event1", 1),
+            notificationFingerprint(scoped.copy(accountSuffix = "4321"), "bank", "event1", 1))
+        val anonymous = scoped.copy(accountSuffix = null)
+        assertEquals(notificationFingerprint(anonymous, "bank", "event1", 1),
+            notificationFingerprint(anonymous.copy(amount = 10), "bank", "event1", 1))
+        assertNotEquals(notificationFingerprint(anonymous, "bank", "event1", 1),
+            notificationFingerprint(anonymous, "bank", "event2", 1))
+        assertNotEquals(notificationFingerprint(anonymous, "bank", "event1", 1),
+            notificationFingerprint(anonymous, "bank", "event1", 2))
+    }
+}
