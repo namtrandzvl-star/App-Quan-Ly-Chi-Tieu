@@ -1,5 +1,11 @@
 package vn.namtran.chitieu
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,7 +49,6 @@ internal fun History(
                 item { FilterChip(type == null, { onType(null) }, { Text("Tất cả") }) }
                 items(Kind.entries) { kind -> FilterChip(type == kind, { onType(kind) }, { Text(kind.label) }) }
                 item { FilterChip(pending, { onPending(!pending) }, { Text("Cần xem lại") }) }
-                if (confirmedOnly) item { FilterChip(true, clearConfirmedOnly, { Text("Đã xác nhận") }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(expand || category != null || source != null || selectedTags.isNotEmpty(),
@@ -51,25 +56,34 @@ internal fun History(
                 FilterChip(period != null, { pickDates = true }, { Text(period?.let(::periodLabel) ?: "Chọn kỳ") })
                 if (period != null) TextButton(onClick = { onPeriod(null) }) { Text("Bỏ kỳ") }
             }
-        }
-        if (expand) item {
-            LabeledMenu("Danh mục", category ?: "Tất cả", listOf("Tất cả") + categories) {
-                onCategory(it.takeUnless { name -> name == "Tất cả" })
-            }
-            LabeledMenu("Nguồn", source ?: "Tất cả", listOf("Tất cả") + entries.map { it.source }.distinct()) {
-                onSource(it.takeUnless { name -> name == "Tất cả" })
-            }
-            if (tags.isNotEmpty()) {
-                Text("Tag", style = MaterialTheme.typography.labelLarge)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tags) { name -> FilterChip(name in selectedTags, { onTag(name) }, { Text(name) }) }
+            if (confirmedOnly) FilterChip(true, clearConfirmedOnly, { Text("Đã xác nhận") })
+            AnimatedVisibility(
+                visible = expand,
+                enter = expandVertically(tween(TAB_ENTER_MS, easing = SettleEasing)) + fadeIn(tween(TAB_ENTER_MS)),
+                exit = shrinkVertically(tween(TAB_EXIT_MS)) + fadeOut(tween(TAB_EXIT_MS))
+            ) {
+                Column {
+                    LabeledMenu("Danh mục", category ?: "Tất cả", listOf("Tất cả") + categories) {
+                        onCategory(it.takeUnless { name -> name == "Tất cả" })
+                    }
+                    LabeledMenu("Nguồn", source ?: "Tất cả", listOf("Tất cả") + entries.map { it.source }.distinct()) {
+                        onSource(it.takeUnless { name -> name == "Tất cả" })
+                    }
+                    if (tags.isNotEmpty()) {
+                        Text("Tag", style = MaterialTheme.typography.labelLarge)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(tags) { name -> FilterChip(name in selectedTags, { onTag(name) }, { Text(name) }) }
+                        }
+                    }
                 }
             }
         }
         if (filtered.isEmpty()) item {
             EmptyCard("Chưa có giao dịch phù hợp", "Thay đổi bộ lọc hoặc thêm giao dịch mới.")
         }
-        items(filtered, key = { it.id }) { EntryCard(it) { open(it.id) } }
+        items(filtered, key = { it.id }) { entry ->
+            EntryCard(entry, Modifier.animateItem()) { open(entry.id) }
+        }
     }
     if (pickDates) DatesDialog(period, { pickDates = false }) { onPeriod(it); pickDates = false }
 }

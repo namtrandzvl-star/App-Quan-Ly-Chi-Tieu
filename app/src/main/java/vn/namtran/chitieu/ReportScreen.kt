@@ -1,5 +1,9 @@
 package vn.namtran.chitieu
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -126,6 +130,17 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
 @Composable
 private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (Int) -> Unit) {
     val strokeWidth = 24.dp
+    val targetSweeps = remember(segments, total) {
+        List(ringColors.size) { index -> segments.getOrNull(index)?.let { 360f * it.amount / total } ?: 0f }
+    }
+    val chartState = remember { MutableTransitionState(List(ringColors.size) { 0f }) }
+    chartState.targetState = targetSweeps
+    val transition = rememberTransition(chartState, label = "expense proportions")
+    val sweeps = List(ringColors.size) { index ->
+        transition.animateFloat(
+            transitionSpec = { tween(CHART_MS, easing = SettleEasing) }, label = "slice $index"
+        ) { angles -> angles[index] }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val diameter = min(maxWidth, 210.dp)
         Box(Modifier.size(diameter).align(Alignment.Center).semantics {
@@ -139,17 +154,18 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
                     if (hypot(dx, dy) < radius - strokeWidth.toPx() - 6.dp.toPx()) return@detectTapGestures
                     val degrees = (Math.toDegrees(atan2(dy, dx).toDouble()) + 450) % 360
                     var end = 0.0
-                    val index = segments.indexOfFirst {
-                        end += 360.0 * it.amount / total
+                    val index = sweeps.indexOfFirst { angle ->
+                        end += angle.value
                         degrees < end
                     }
-                    if (index >= 0) onTap(index)
+                    if (index in segments.indices) onTap(index)
                 }
             }) {
                 val width = strokeWidth.toPx()
                 var start = -90f
-                segments.forEachIndexed { index, part ->
-                    val sweep = 360f * part.amount / total
+                sweeps.forEachIndexed { index, angle ->
+                    val sweep = angle.value
+                    if (sweep <= 0f) return@forEachIndexed
                     val gap = if (segments.size == 1) 0f else (sweep / 4).coerceAtMost(2.4f)
                     drawArc(ringColors[index], start + gap / 2, sweep - gap, false,
                         topLeft = Offset(width / 2, width / 2),

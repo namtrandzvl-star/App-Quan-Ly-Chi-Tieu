@@ -7,10 +7,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,7 +132,11 @@ private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () 
         containerColor = Color.Transparent,
         bottomBar = { BottomBar(tab) { tab = it } },
         floatingActionButton = {
-            if (tab == Destination.HOME || tab == Destination.ENTRIES) {
+            AnimatedVisibility(
+                visible = tab == Destination.HOME || tab == Destination.ENTRIES,
+                enter = fadeIn(tween(TAB_ENTER_MS)) + scaleIn(tween(TAB_ENTER_MS, easing = SettleEasing), initialScale = .93f),
+                exit = fadeOut(tween(TAB_EXIT_MS))
+            ) {
                 FloatingActionButton(
                     onClick = { adding = true }, containerColor = Amber, contentColor = Ink
                 ) { Icon(Icons.Outlined.Add, "Thêm giao dịch") }
@@ -130,40 +147,52 @@ private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () 
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             listOf(color.surfaceVariant, color.background, color.background)
         ))) {
-            tabState.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    Destination.HOME -> Dashboard(entries, padding, ::showEntry) {
-                        search = ""
-                        filterKind = null
-                        filterCategory = null
-                        filterSource = null
-                        filterTags = arrayListOf()
-                        setPeriod(null)
-                        confirmedOnly = false
-                        pendingOnly = true
-                        tab = Destination.ENTRIES
+            val travel = with(LocalDensity.current) { 16.dp.roundToPx() }
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(tween(TAB_ENTER_MS)) +
+                        slideInHorizontally(tween(TAB_ENTER_MS, easing = SettleEasing)) { direction * travel })
+                        .togetherWith(fadeOut(tween(TAB_EXIT_MS)))
+                },
+                label = "expense tab"
+            ) { destination ->
+                tabState.SaveableStateProvider(destination.name) {
+                    when (destination) {
+                        Destination.HOME -> Dashboard(entries, padding, ::showEntry) {
+                            search = ""
+                            filterKind = null
+                            filterCategory = null
+                            filterSource = null
+                            filterTags = arrayListOf()
+                            setPeriod(null)
+                            confirmedOnly = false
+                            pendingOnly = true
+                            tab = Destination.ENTRIES
+                        }
+                        Destination.ENTRIES -> History(
+                            entries, categories, tags, padding, search, { search = it }, filterKind, { filterKind = it },
+                            filterCategory, { filterCategory = it }, filterSource, { filterSource = it }, filterTags,
+                            { name -> filterTags = ArrayList(if (name in filterTags) filterTags - name else filterTags + name) },
+                            pendingOnly, { pendingOnly = it; confirmedOnly = false },
+                            confirmedOnly, { confirmedOnly = false }, periodFilter, ::setPeriod, ::showEntry
+                        )
+                        Destination.REPORTS -> Reports(entries, padding) { period, category ->
+                            filterKind = Kind.EXPENSE
+                            filterCategory = category
+                            setPeriod(period)
+                            confirmedOnly = true
+                            pendingOnly = false
+                            search = ""
+                            filterSource = null
+                            filterTags = arrayListOf()
+                            tab = Destination.ENTRIES
+                        }
+                        Destination.SETTINGS -> PreferencesScreen(
+                            app, access, openAccess, categories, tags, padding
+                        )
                     }
-                    Destination.ENTRIES -> History(
-                        entries, categories, tags, padding, search, { search = it }, filterKind, { filterKind = it },
-                        filterCategory, { filterCategory = it }, filterSource, { filterSource = it }, filterTags,
-                        { name -> filterTags = ArrayList(if (name in filterTags) filterTags - name else filterTags + name) },
-                        pendingOnly, { pendingOnly = it; confirmedOnly = false },
-                        confirmedOnly, { confirmedOnly = false }, periodFilter, ::setPeriod, ::showEntry
-                    )
-                    Destination.REPORTS -> Reports(entries, padding) { period, category ->
-                        filterKind = Kind.EXPENSE
-                        filterCategory = category
-                        setPeriod(period)
-                        confirmedOnly = true
-                        pendingOnly = false
-                        search = ""
-                        filterSource = null
-                        filterTags = arrayListOf()
-                        tab = Destination.ENTRIES
-                    }
-                    Destination.SETTINGS -> PreferencesScreen(
-                        app, access, openAccess, categories, tags, padding
-                    )
                 }
             }
         }
@@ -201,9 +230,17 @@ private fun BottomBar(active: Destination, select: (Destination) -> Unit) {
         windowInsets = WindowInsets(0)
     ) {
         Destination.entries.forEach { dest ->
+            val interactions = remember { MutableInteractionSource() }
+            val pressed by interactions.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) .88f else 1f,
+                animationSpec = tween(TOUCH_MS, easing = SettleEasing), label = "tab press"
+            )
             NavigationBarItem(
                 selected = active == dest, onClick = { select(dest) },
-                icon = { Icon(dest.icon, null) }, label = { Text(dest.title, maxLines = 1) },
+                icon = { Icon(dest.icon, null, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) },
+                label = { Text(dest.title, maxLines = 1) },
+                interactionSource = interactions,
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Ink, indicatorColor = Amber,
                     selectedTextColor = color.onSurface, unselectedTextColor = color.onSurfaceVariant
@@ -258,7 +295,9 @@ private fun Dashboard(entries: List<Entry>, padding: PaddingValues, open: (Strin
         }
         item { Text("Giao dịch gần đây", style = MaterialTheme.typography.titleLarge) }
         if (entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Dùng nút + để ghi lại khoản thu hoặc chi đầu tiên.") }
-        items(entries.take(8), key = { it.id }) { EntryCard(it) { open(it.id) } }
+        items(entries.take(8), key = { it.id }) { entry ->
+            EntryCard(entry, Modifier.animateItem()) { open(entry.id) }
+        }
     }
 }
 
@@ -275,8 +314,8 @@ internal fun AmountCell(title: String, value: Long, modifier: Modifier = Modifie
 }
 
 @Composable
-internal fun EntryCard(entry: Entry, open: () -> Unit) {
-    Card(onClick = open, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+internal fun EntryCard(entry: Entry, modifier: Modifier = Modifier, open: () -> Unit) {
+    Card(onClick = open, modifier = modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface
     )) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
