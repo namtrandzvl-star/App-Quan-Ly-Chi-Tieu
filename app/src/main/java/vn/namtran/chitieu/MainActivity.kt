@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,14 +16,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -35,12 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -205,60 +196,6 @@ private fun ExpenseApp(
             },
             onDelete = selected?.let { { scope.launch { app.store.delete(it.id); editorId = null } } }
         )
-    }
-}
-
-@Composable
-private fun BottomBar(active: Destination, select: (Destination) -> Unit) {
-    val color = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(30.dp)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center) {
-        Row(
-            modifier = Modifier.widthIn(max = 276.dp).fillMaxWidth().height(56.dp)
-                .shadow(3.dp, shape).clip(shape).background(Brush.verticalGradient(
-                    listOf(color.surface.copy(alpha = .96f), color.surfaceVariant.copy(alpha = .90f))
-                ))
-                .border(1.dp, color.outline.copy(alpha = .35f), shape)
-                .selectableGroup().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Destination.entries.forEach { destination ->
-                val selected = active == destination
-                val interactions = remember { MutableInteractionSource() }
-                val pressed by interactions.collectIsPressedAsState()
-                val scale by animateFloatAsState(
-                    targetValue = when {
-                        selected && pressed -> 1.08f
-                        selected -> 1.24f
-                        pressed -> .85f
-                        else -> 1f
-                    },
-                    animationSpec = tween(if (pressed) TOUCH_MS else TAB_ENTER_MS, easing = SettleEasing),
-                    label = "tab icon scale"
-                )
-                val highlight by animateFloatAsState(
-                    targetValue = if (selected) 1f else 0f, animationSpec = tween(TAB_ENTER_MS),
-                    label = "tab highlight"
-                )
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(shape).selectable(
-                        selected = selected, interactionSource = interactions, indication = null,
-                        role = Role.Tab, onClick = { select(destination) }
-                    ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(Modifier.size(width = 46.dp, height = 36.dp)
-                        .graphicsLayer { alpha = highlight; scaleX = .84f + highlight * .16f }
-                        .background(color.secondaryContainer, RoundedCornerShape(18.dp)))
-                    Icon(
-                        destination.icon, destination.title,
-                        Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale },
-                        tint = if (selected) color.primary else color.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
 }
 
