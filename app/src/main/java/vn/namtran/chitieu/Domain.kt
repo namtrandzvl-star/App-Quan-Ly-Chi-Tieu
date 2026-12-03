@@ -2,6 +2,8 @@ package vn.namtran.chitieu
 
 import java.security.MessageDigest
 import java.text.Normalizer
+import java.text.NumberFormat
+import java.util.Locale
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -10,6 +12,32 @@ import java.time.temporal.TemporalAdjusters
 
 val VIETNAM: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 const val UNCATEGORIZED = "Chưa phân loại"
+
+internal enum class BalanceTone { POSITIVE, NEGATIVE, NEUTRAL }
+
+internal fun balanceTone(net: Long) = when {
+    net > 0 -> BalanceTone.POSITIVE
+    net < 0 -> BalanceTone.NEGATIVE
+    else -> BalanceTone.NEUTRAL
+}
+
+internal fun vnd(amount: Long) =
+    "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
+
+internal fun signedVnd(net: Long) = if (net > 0) "+" + vnd(net) else vnd(net)
+
+internal fun civilDate(text: String): LocalDate? = runCatching { LocalDate.parse(text) }.getOrNull()
+    ?.takeIf { it.year in 1..9999 }
+
+internal data class CalendarSelection(val start: LocalDate? = null, val end: LocalDate? = null) {
+    fun pick(day: LocalDate, range: Boolean): CalendarSelection = when {
+        !range -> CalendarSelection(day, day)
+        start == null || end != null || day < start -> CalendarSelection(day)
+        else -> CalendarSelection(start, day)
+    }
+}
+
+internal val REPORT_INTERVALS = listOf(Interval.DAY, Interval.WEEK, Interval.MONTH, Interval.YEAR)
 
 enum class Kind(val label: String) {
     EXPENSE("Chi"), INCOME("Thu"), TRANSFER("Chuyển nội bộ")

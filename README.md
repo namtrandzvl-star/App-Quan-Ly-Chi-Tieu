@@ -10,7 +10,7 @@ Dùng JDK 17, SDK Android 35 và Android Studio hoặc Gradle Wrapper. Thiết b
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Mở ứng dụng và dùng nút `+` để nhập giao dịch. Báo cáo dùng múi giờ Việt Nam, tuần bắt đầu thứ Hai và loại chuyển nội bộ cùng giao dịch chờ duyệt khỏi tổng. Chọn kỳ ngày, tuần, tháng, quý, năm hoặc khoảng ngày. Chạm mục trong biểu đồ để xem các khoản chi liên quan. Chuyển tab, mở bộ lọc và thay đổi biểu đồ dùng hiệu ứng ngắn theo cài đặt chuyển động của Android.
+APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Mở ứng dụng và dùng nút `+` để nhập giao dịch. Báo cáo dùng múi giờ Việt Nam, tuần bắt đầu thứ Hai và loại chuyển nội bộ cùng giao dịch chờ duyệt khỏi tổng. Chọn kỳ ngày, tuần, tháng, năm hoặc khoảng ngày. Chạm mục trong biểu đồ để xem các khoản chi liên quan. Thanh tab chỉ hiện biểu tượng, với hiệu ứng phóng to tab đang mở. Lịch tháng dùng để chọn ngày giao dịch hoặc khoảng ngày lọc báo cáo. Chênh lệch hiển thị dấu + hoặc - và tông mặc định của ứng dụng theo chênh lệch tháng: xanh lá khi dương, đỏ khi âm, vàng cam khi bằng 0.
 
 ## Nhập từ thông báo
 

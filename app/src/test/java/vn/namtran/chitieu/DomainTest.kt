@@ -49,6 +49,31 @@ class DomainTest {
         }
     }
 
+    @Test fun signedBalanceMatchesThemeForPositiveNegativeAndZero() {
+        assertEquals(BalanceTone.POSITIVE, balanceTone(445_000))
+        assertEquals(BalanceTone.NEGATIVE, balanceTone(-280_000))
+        assertEquals(BalanceTone.NEUTRAL, balanceTone(0))
+        assertEquals("+445.000 ₫", signedVnd(445_000))
+        assertEquals("-280.000 ₫", signedVnd(-280_000))
+        assertEquals("0 ₫", signedVnd(0))
+    }
+
+    @Test fun datePickerSelectsCivilDatesAndHandlesRangeRestart() {
+        assertEquals(null, civilDate("2026-02-29"))
+        assertEquals(null, civilDate("2026-12-"))
+        assertEquals(LocalDate.of(2026, 12, 2), civilDate("2026-12-02"))
+        val first = LocalDate.of(2026, 12, 2)
+        val last = first.plusDays(2)
+        val selection = CalendarSelection().pick(first, range = true).pick(last, range = true)
+        assertEquals(CalendarSelection(first, last), selection)
+        assertEquals(Instant.parse("2026-12-01T17:00:00Z"), datePeriod(first, last).from)
+        assertEquals(Instant.parse("2026-12-04T17:00:00Z"), datePeriod(first, last).until)
+        assertEquals(CalendarSelection(first), selection.pick(first, range = true))
+        assertEquals(CalendarSelection(first), CalendarSelection(last).pick(first, range = true))
+        assertEquals(CalendarSelection(first, first), CalendarSelection(last).pick(first, range = false))
+        assertEquals(listOf(Interval.DAY, Interval.WEEK, Interval.MONTH, Interval.YEAR), REPORT_INTERVALS)
+    }
+
     @Test fun comparesDayAndMonthWithMixedTransactionTypes() {
         val day = LocalDate.of(2026, 12, 3)
         val previousDay = day.minusDays(1)

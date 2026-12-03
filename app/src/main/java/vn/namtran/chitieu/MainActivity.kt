@@ -18,12 +18,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -39,22 +40,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.text.NumberFormat
-import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val Amber = Color(0xFFFFC44D)
-private val Orange = Color(0xFFF5842A)
-private val Ink = Color(0xFF2B1A12)
-private val Pale = Color(0xFFFFF7EC)
-internal val money = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN"))
-internal fun vnd(amount: Long) = "${money.format(amount)} ₫"
 internal fun today(): LocalDate = LocalDate.now(VIETNAM)
 internal val displayDate = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 internal fun Entry.date(): LocalDate = Instant.ofEpochMilli(at).atZone(VIETNAM).toLocalDate()
@@ -74,21 +68,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ExpenseApplication
         setContent {
-            val dark = isSystemInDarkTheme()
-            val colors = if (dark) darkColorScheme(
-                primary = Amber, onPrimary = Ink, background = Color(0xFF211611),
-                onBackground = Pale, surface = Color(0xFF30211A), onSurface = Pale,
-                surfaceVariant = Color(0xFF412C21), onSurfaceVariant = Color(0xFFFFDCC5),
-                secondaryContainer = Color(0xFF6D391B), onSecondaryContainer = Pale, outline = Color(0xFFBA9278)
-            ) else lightColorScheme(
-                primary = Color(0xFF95400E), onPrimary = Color.White, background = Pale,
-                onBackground = Ink, surface = Color(0xFFFFFCF7), onSurface = Ink,
-                surfaceVariant = Color(0xFFFFE8D4), onSurfaceVariant = Color(0xFF573627),
-                secondaryContainer = Color(0xFFFFD88C), onSecondaryContainer = Ink, outline = Color(0xFF936D58)
-            )
-            MaterialTheme(colorScheme = colors) {
-                ExpenseApp(app, access.value) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-            }
+            ExpenseScreen(app, access.value) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
     }
 
@@ -99,8 +79,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () -> Unit) {
+private fun ExpenseScreen(app: ExpenseApplication, access: Boolean, openAccess: () -> Unit) {
     val entries by app.store.entries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val date = today()
+    val monthly = remember(entries, date) { summarize(entries, Interval.MONTH.period(date)) }
+    val palette = balancePalette(balanceTone(monthly.net), isSystemInDarkTheme())
+    MaterialTheme(colorScheme = palette.scheme) {
+        ExpenseApp(app, entries, date, monthly, palette, access, openAccess)
+    }
+}
+
+@Composable
+private fun ExpenseApp(
+    app: ExpenseApplication, entries: List<Entry>, date: LocalDate, monthly: Report,
+    palette: BalancePalette, access: Boolean, openAccess: () -> Unit
+) {
     val labels by app.store.labels.collectAsStateWithLifecycle(initialValue = emptyList())
     val categories = (DEFAULT_CATEGORIES + labels.filter { it.group == "category" }.map { it.name } +
         entries.map { it.category }).distinct()
@@ -138,7 +131,7 @@ private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () 
                 exit = fadeOut(tween(TAB_EXIT_MS))
             ) {
                 FloatingActionButton(
-                    onClick = { adding = true }, containerColor = Amber, contentColor = Ink
+                    onClick = { adding = true }, containerColor = palette.heroStart, contentColor = palette.heroText
                 ) { Icon(Icons.Outlined.Add, "Thêm giao dịch") }
             }
         }
@@ -160,7 +153,7 @@ private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () 
             ) { destination ->
                 tabState.SaveableStateProvider(destination.name) {
                     when (destination) {
-                        Destination.HOME -> Dashboard(entries, padding, ::showEntry) {
+                        Destination.HOME -> Dashboard(entries, date, monthly, palette, padding, ::showEntry) {
                             search = ""
                             filterKind = null
                             filterCategory = null
@@ -218,34 +211,53 @@ private fun ExpenseApp(app: ExpenseApplication, access: Boolean, openAccess: () 
 @Composable
 private fun BottomBar(active: Destination, select: (Destination) -> Unit) {
     val color = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(32.dp)
-    NavigationBar(
-        modifier = Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)
-            .shadow(3.dp, shape).clip(shape).background(Brush.verticalGradient(
-                listOf(color.surface.copy(alpha = .93f), color.surfaceVariant.copy(alpha = .82f))
-            ))
-            .border(1.dp, color.outline.copy(alpha = .38f), shape),
-        containerColor = Color.Transparent,
-        tonalElevation = 0.dp,
-        windowInsets = WindowInsets(0)
-    ) {
-        Destination.entries.forEach { dest ->
-            val interactions = remember { MutableInteractionSource() }
-            val pressed by interactions.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) .88f else 1f,
-                animationSpec = tween(TOUCH_MS, easing = SettleEasing), label = "tab press"
-            )
-            NavigationBarItem(
-                selected = active == dest, onClick = { select(dest) },
-                icon = { Icon(dest.icon, null, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) },
-                label = { Text(dest.title, maxLines = 1) },
-                interactionSource = interactions,
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Ink, indicatorColor = Amber,
-                    selectedTextColor = color.onSurface, unselectedTextColor = color.onSurfaceVariant
+    val shape = RoundedCornerShape(30.dp)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier.widthIn(max = 276.dp).fillMaxWidth().height(56.dp)
+                .shadow(3.dp, shape).clip(shape).background(Brush.verticalGradient(
+                    listOf(color.surface.copy(alpha = .96f), color.surfaceVariant.copy(alpha = .90f))
+                ))
+                .border(1.dp, color.outline.copy(alpha = .35f), shape)
+                .selectableGroup().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Destination.entries.forEach { destination ->
+                val selected = active == destination
+                val interactions = remember { MutableInteractionSource() }
+                val pressed by interactions.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = when {
+                        selected && pressed -> 1.08f
+                        selected -> 1.24f
+                        pressed -> .85f
+                        else -> 1f
+                    },
+                    animationSpec = tween(if (pressed) TOUCH_MS else TAB_ENTER_MS, easing = SettleEasing),
+                    label = "tab icon scale"
                 )
-            )
+                val highlight by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f, animationSpec = tween(TAB_ENTER_MS),
+                    label = "tab highlight"
+                )
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).selectable(
+                        selected = selected, interactionSource = interactions, indication = null,
+                        role = Role.Tab, onClick = { select(destination) }
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(width = 46.dp, height = 36.dp)
+                        .graphicsLayer { alpha = highlight; scaleX = .84f + highlight * .16f }
+                        .background(color.secondaryContainer, RoundedCornerShape(18.dp)))
+                    Icon(
+                        destination.icon, destination.title,
+                        Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                        tint = if (selected) color.primary else color.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -266,23 +278,24 @@ internal fun ScreenTitle(title: String, description: String? = null) {
 }
 
 @Composable
-private fun Dashboard(entries: List<Entry>, padding: PaddingValues, open: (String) -> Unit, review: () -> Unit) {
-    val date = today()
-    val report = summarize(entries, Interval.MONTH.period(date))
+private fun Dashboard(
+    entries: List<Entry>, date: LocalDate, report: Report, palette: BalancePalette,
+    padding: PaddingValues, open: (String) -> Unit, review: () -> Unit
+) {
     val pending = entries.count { it.pending }
     LazyColumn(contentPadding = screenPadding(padding, 78), verticalArrangement = Arrangement.spacedBy(13.dp)) {
         item { ScreenTitle("Tổng quan", "Tháng ${date.monthValue} / ${date.year}") }
         item {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(Brush.linearGradient(listOf(Amber, Orange))).padding(22.dp),
+                    .background(Brush.linearGradient(listOf(palette.heroStart, palette.heroEnd))).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Chênh lệch tháng này", color = Ink, style = MaterialTheme.typography.titleSmall)
-                Text(vnd(report.net), color = Ink, style = MaterialTheme.typography.headlineMedium)
+                Text("Chênh lệch tháng này", color = palette.heroText, style = MaterialTheme.typography.titleSmall)
+                Text(signedVnd(report.net), color = palette.heroText, style = MaterialTheme.typography.headlineMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AmountCell("Tổng thu", report.income, Modifier.weight(1f), true)
-                    AmountCell("Tổng chi", report.expense, Modifier.weight(1f), true)
+                    AmountCell("Tổng thu", report.income, Modifier.weight(1f), heroText = palette.heroText)
+                    AmountCell("Tổng chi", report.expense, Modifier.weight(1f), heroText = palette.heroText)
                 }
             }
         }
@@ -302,13 +315,14 @@ private fun Dashboard(entries: List<Entry>, padding: PaddingValues, open: (Strin
 }
 
 @Composable
-internal fun AmountCell(title: String, value: Long, modifier: Modifier = Modifier, hero: Boolean = false) {
-    val foreground = if (hero) Ink else MaterialTheme.colorScheme.onSurface
+internal fun AmountCell(title: String, value: Long, modifier: Modifier = Modifier, heroText: Color? = null, signed: Boolean = false) {
+    val localPalette = if (signed) balancePalette(balanceTone(value), isSystemInDarkTheme()).scheme else MaterialTheme.colorScheme
+    val foreground = heroText ?: localPalette.onSurface
     Surface(modifier, shape = RoundedCornerShape(16.dp), color =
-        if (hero) Color(0x55FFF7EC) else MaterialTheme.colorScheme.surfaceVariant) {
+        if (heroText != null) Color.White.copy(alpha = .22f) else localPalette.surfaceVariant) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = foreground, style = MaterialTheme.typography.labelMedium)
-            Text(vnd(value), color = foreground, style = MaterialTheme.typography.titleMedium)
+            Text(if (signed) signedVnd(value) else vnd(value), color = foreground, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

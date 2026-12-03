@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import java.time.LocalDate
 
 @Composable
 internal fun History(
@@ -38,7 +37,7 @@ internal fun History(
             (term.isEmpty() || foldVietnamese("${it.note} ${it.category} ${it.tags.joinToString(" ")} ${it.source} ${it.amount}").contains(term))
     }
     var expand by rememberSaveable { mutableStateOf(false) }
-    var pickDates by remember { mutableStateOf(false) }
+    var pickDates by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = screenPadding(padding, 78), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Giao dịch") }
         item {
@@ -118,10 +117,11 @@ internal fun EntryEditor(
     var tags by rememberSaveable(entry?.id) { mutableStateOf(entry?.tags?.joinToString(", ").orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val amountValue = amount.toLongOrNull()?.takeIf { it in 1..999_999_999_999L }
-    val dateValue = parseDate(date)
+    val dateValue = civilDate(date) ?: entry?.date() ?: today()
+    var openCalendar by rememberSaveable { mutableStateOf(false) }
     val tagList = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     val categorySuggestion = suggestedCategory(note, kind)
-    val fieldsValid = amountValue != null && dateValue != null
+    val fieldsValid = amountValue != null
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(if (entry == null) "Thêm giao dịch" else if (entry.pending) "Duyệt giao dịch" else "Chi tiết giao dịch") },
@@ -134,8 +134,9 @@ internal fun EntryEditor(
                 OutlinedTextField(amount, { amount = it.filter { ch -> ch in '0'..'9' }.take(12) }, Modifier.fillMaxWidth(),
                     label = { Text("Số tiền (₫)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = amount.isNotEmpty() && amountValue == null, singleLine = true)
-                OutlinedTextField(date, { date = it.take(10) }, Modifier.fillMaxWidth(), label = { Text("Ngày (YYYY-MM-DD)") },
-                    singleLine = true, isError = dateValue == null)
+                OutlinedButton(onClick = { openCalendar = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ngày · "+dateValue.format(displayDate))
+                }
                 OutlinedTextField(note, { note = it.take(140) }, Modifier.fillMaxWidth(), label = { Text("Ghi chú") })
                 LabeledMenu("Danh mục", category, categories) { category = it }
                 if (category == UNCATEGORIZED && categorySuggestion != UNCATEGORIZED) {
@@ -156,7 +157,7 @@ internal fun EntryEditor(
         confirmButton = {
             Button(enabled = fieldsValid && !submitting, onClick = {
                 if (submitting) return@Button
-                val day = dateValue ?: return@Button
+                val day = dateValue
                 val originalTime = (entry?.at?.let(Instant::ofEpochMilli) ?: Instant.now())
                     .atZone(VIETNAM).toLocalTime()
                 val at = day.atTime(originalTime).atZone(VIETNAM).toInstant().toEpochMilli()
@@ -168,6 +169,10 @@ internal fun EntryEditor(
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Hủy") } }
     )
+    if (openCalendar) CalendarDialog(dateValue, close = { openCalendar = false }) { selected, _ ->
+        date = selected.toString()
+        openCalendar = false
+    }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Xóa giao dịch?") }, text = { Text("Khoản này sẽ bị xóa khỏi lịch sử và báo cáo.") },
@@ -175,6 +180,3 @@ internal fun EntryEditor(
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Hủy") } }
     )
 }
-
-internal fun parseDate(value: String): LocalDate? = runCatching { LocalDate.parse(value) }.getOrNull()
-    ?.takeIf { it.year in 1..9999 }

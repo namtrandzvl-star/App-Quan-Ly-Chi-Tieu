@@ -48,7 +48,8 @@ private val ringColors = listOf(
 
 @Composable
 internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory: (Period, String?) -> Unit) {
-    var interval by rememberSaveable { mutableStateOf(Interval.MONTH) }
+    var savedInterval by rememberSaveable { mutableStateOf(Interval.MONTH) }
+    val interval = savedInterval.takeIf(REPORT_INTERVALS::contains) ?: Interval.MONTH
     var anchorInput by rememberSaveable { mutableStateOf(today().toString()) }
     val anchor = LocalDate.parse(anchorInput)
     var customFrom by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -58,7 +59,7 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
         customFrom = period?.from?.toEpochMilli()
         customUntil = period?.until?.toEpochMilli()
     }
-    var choose by remember { mutableStateOf(false) }
+    var choose by rememberSaveable { mutableStateOf(false) }
     val period = custom ?: interval.period(anchor)
     val report = summarize(entries, period)
     val categories = report.expensesByCategory
@@ -71,8 +72,8 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
         item { ScreenTitle("Thống kê") }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(Interval.entries) { bucket ->
-                    FilterChip(custom == null && interval == bucket, { setCustom(null); interval = bucket }, { Text(bucket.label) })
+                items(REPORT_INTERVALS) { bucket ->
+                    FilterChip(custom == null && interval == bucket, { setCustom(null); savedInterval = bucket }, { Text(bucket.label) })
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +97,7 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
                 AmountCell("Chi", report.expense, Modifier.weight(1f))
             }
             Spacer(Modifier.height(7.dp))
-            AmountCell("Chênh lệch", report.net, Modifier.fillMaxWidth())
+            AmountCell("Chênh lệch", report.net, Modifier.fillMaxWidth(), signed = true)
         }
         if (segments.isEmpty()) item {
             EmptyCard("Chưa có khoản chi trong kỳ", "Khoản chi đã xác nhận sẽ xuất hiện ở đây.")
@@ -179,20 +180,4 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
             }
         }
     }
-}
-
-@Composable
-internal fun DatesDialog(initial: Period?, close: () -> Unit, confirm: (Period) -> Unit) {
-    var start by remember { mutableStateOf((initial?.from?.atZone(VIETNAM)?.toLocalDate() ?: today()).toString()) }
-    var end by remember { mutableStateOf((initial?.until?.atZone(VIETNAM)?.toLocalDate()?.minusDays(1) ?: today()).toString()) }
-    val first = parseDate(start)
-    val last = parseDate(end)
-    val valid = first != null && last != null && first <= last
-    AlertDialog(onDismissRequest = close, title = { Text("Khoảng ngày") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(start, { start = it.take(10) }, label = { Text("Từ ngày (YYYY-MM-DD)") }, isError = first == null)
-            OutlinedTextField(end, { end = it.take(10) }, label = { Text("Đến ngày (YYYY-MM-DD)") }, isError = last == null || first != null && last < first)
-        }
-    }, confirmButton = { Button(enabled = valid, onClick = { confirm(datePeriod(first!!, last!!)) }) { Text("Áp dụng") } },
-        dismissButton = { TextButton(onClick = close) { Text("Hủy") } })
 }
