@@ -49,10 +49,7 @@ class DomainTest {
         }
     }
 
-    @Test fun signedBalanceMatchesThemeForPositiveNegativeAndZero() {
-        assertEquals(BalanceTone.POSITIVE, balanceTone(445_000))
-        assertEquals(BalanceTone.NEGATIVE, balanceTone(-280_000))
-        assertEquals(BalanceTone.NEUTRAL, balanceTone(0))
+    @Test fun signedBalanceFormatsPositiveNegativeAndZero() {
         assertEquals("+445.000 ₫", signedVnd(445_000))
         assertEquals("-280.000 ₫", signedVnd(-280_000))
         assertEquals("0 ₫", signedVnd(0))
@@ -72,6 +69,19 @@ class DomainTest {
         assertEquals(CalendarSelection(first), CalendarSelection(last).pick(first, range = true))
         assertEquals(CalendarSelection(first, first), CalendarSelection(last).pick(first, range = false))
         assertEquals(listOf(Interval.DAY, Interval.WEEK, Interval.MONTH, Interval.YEAR), REPORT_INTERVALS)
+    }
+
+    @Test fun listsOnlyIncomeAndExpenseWithoutChangingLegacyBalances() {
+        val todayAt = Instant.parse("2026-12-02T18:00:00Z").toEpochMilli()
+        val entries = listOf(
+            Entry("income", 100_000, Kind.INCOME, todayAt),
+            Entry("legacy", 300_000, Kind.TRANSFER, todayAt),
+            Entry("expense", 45_000, Kind.EXPENSE, todayAt)
+        )
+        assertEquals(listOf(Kind.INCOME, Kind.EXPENSE), CASH_FLOW_KINDS)
+        assertEquals(listOf("income", "expense"), visibleCashEntries(entries).map { it.id })
+        assertEquals(55_000L, summarize(entries, Interval.DAY.period(LocalDate.of(2026, 12, 3))).net)
+        assertNull(parseTransaction("Giao dịch: +300.000 VND. Chuyển nội bộ"))
     }
 
     @Test fun comparesDayAndMonthWithMixedTransactionTypes() {

@@ -28,8 +28,9 @@ internal fun History(
     confirmedOnly: Boolean, clearConfirmedOnly: () -> Unit, period: Period?, onPeriod: (Period?) -> Unit, open: (String) -> Unit
 ) {
     val term = foldVietnamese(search.trim())
+    val visibleType = type?.takeIf(CASH_FLOW_KINDS::contains)
     val filtered = entries.filter {
-        (type == null || it.type == type) && (category == null || it.category == category) &&
+        (visibleType == null || it.type == visibleType) && (category == null || it.category == category) &&
             (source == null || it.source == source) && (!pending || it.pending) &&
             (!confirmedOnly || !it.pending) &&
             (period == null || period.includes(it.at)) &&
@@ -45,8 +46,8 @@ internal fun History(
         }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(type == null, { onType(null) }, { Text("Tất cả") }) }
-                items(Kind.entries) { kind -> FilterChip(type == kind, { onType(kind) }, { Text(kind.label) }) }
+                item { FilterChip(visibleType == null, { onType(null) }, { Text("Tất cả") }) }
+                items(CASH_FLOW_KINDS) { kind -> FilterChip(visibleType == kind, { onType(kind) }, { Text(kind.label) }) }
                 item { FilterChip(pending, { onPending(!pending) }, { Text("Cần xem lại") }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,7 +110,8 @@ internal fun EntryEditor(
 ) {
     val draftId = rememberSaveable(entry?.id) { entry?.id ?: newEntryId() }
     var submitting by remember { mutableStateOf(false) }
-    var kind by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: Kind.EXPENSE) }
+    var draftKind by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: Kind.EXPENSE) }
+    val kind = draftKind.takeIf(CASH_FLOW_KINDS::contains) ?: Kind.EXPENSE
     var amount by rememberSaveable(entry?.id) { mutableStateOf(entry?.amount?.toString().orEmpty()) }
     var date by rememberSaveable(entry?.id) { mutableStateOf((entry?.date() ?: today()).toString()) }
     var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
@@ -128,9 +130,21 @@ internal fun EntryEditor(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (entry != null) Text("Nguồn · ${entry.source}")
-                LabeledMenu("Loại", kind.label, Kind.entries.map { it.label }) { label ->
-                    kind = Kind.entries.first { it.label == label }
+                Text("Loại giao dịch", style = MaterialTheme.typography.labelLarge)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    CASH_FLOW_KINDS.forEachIndexed { index, choice ->
+                        SegmentedButton(
+                            selected = kind == choice,
+                            onClick = { draftKind = choice },
+                            shape = SegmentedButtonDefaults.itemShape(index, CASH_FLOW_KINDS.size),
+                            icon = { CashFlowIcon(choice, null, Modifier.size(18.dp)) },
+                            label = { Text(choice.label) }
+                        )
+                    }
                 }
+                Text(if (kind == Kind.INCOME) "Tiền nhận vào" else "Tiền trả ra",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(amount, { amount = it.filter { ch -> ch in '0'..'9' }.take(12) }, Modifier.fillMaxWidth(),
                     label = { Text("Số tiền (₫)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = amount.isNotEmpty() && amountValue == null, singleLine = true)

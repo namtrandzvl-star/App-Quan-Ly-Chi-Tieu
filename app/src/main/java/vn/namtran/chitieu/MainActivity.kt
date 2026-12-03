@@ -21,7 +21,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,10 +46,10 @@ internal val displayDate = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 internal fun Entry.date(): LocalDate = Instant.ofEpochMilli(at).atZone(VIETNAM).toLocalDate()
 
 enum class Destination(val title: String, val icon: ImageVector) {
-    HOME("Tổng quan", Icons.Outlined.Dashboard),
-    ENTRIES("Giao dịch", Icons.Outlined.SwapHoriz),
-    REPORTS("Thống kê", Icons.Outlined.DonutLarge),
-    SETTINGS("Cài đặt", Icons.Outlined.Settings)
+    HOME("Tổng quan", Icons.Rounded.Dashboard),
+    ENTRIES("Giao dịch", Icons.AutoMirrored.Rounded.ReceiptLong),
+    REPORTS("Thống kê", Icons.Rounded.DonutLarge),
+    SETTINGS("Cài đặt", Icons.Rounded.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -71,10 +72,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ExpenseScreen(app: ExpenseApplication, access: Boolean, openAccess: () -> Unit) {
-    val entries by app.store.entries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val storedEntries by app.store.entries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val entries = remember(storedEntries) { visibleCashEntries(storedEntries) }
     val date = today()
     val monthly = remember(entries, date) { summarize(entries, Interval.MONTH.period(date)) }
-    val palette = balancePalette(balanceTone(monthly.net), isSystemInDarkTheme())
+    val palette = amberPalette(isSystemInDarkTheme())
     MaterialTheme(colorScheme = palette.scheme) {
         ExpenseApp(app, entries, date, monthly, palette, access, openAccess)
     }
@@ -123,7 +125,7 @@ private fun ExpenseApp(
             ) {
                 FloatingActionButton(
                     onClick = { adding = true }, containerColor = palette.heroStart, contentColor = palette.heroText
-                ) { Icon(Icons.Outlined.Add, "Thêm giao dịch") }
+                ) { Icon(Icons.Rounded.Add, "Thêm giao dịch") }
             }
         }
     ) { padding ->
@@ -238,7 +240,7 @@ private fun Dashboard(
         }
         if (pending > 0) item {
             OutlinedButton(onClick = review, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Notifications, null)
+                Icon(Icons.Rounded.Notifications, null)
                 Spacer(Modifier.width(8.dp))
                 Text("$pending giao dịch cần xem lại")
             }
@@ -253,7 +255,7 @@ private fun Dashboard(
 
 @Composable
 internal fun AmountCell(title: String, value: Long, modifier: Modifier = Modifier, heroText: Color? = null, signed: Boolean = false) {
-    val localPalette = if (signed) balancePalette(balanceTone(value), isSystemInDarkTheme()).scheme else MaterialTheme.colorScheme
+    val localPalette = MaterialTheme.colorScheme
     val foreground = heroText ?: localPalette.onSurface
     Surface(modifier, shape = RoundedCornerShape(16.dp), color =
         if (heroText != null) Color.White.copy(alpha = .22f) else localPalette.surfaceVariant) {
@@ -270,12 +272,8 @@ internal fun EntryCard(entry: Entry, modifier: Modifier = Modifier, open: () -> 
         containerColor = MaterialTheme.colorScheme.surface
     )) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                Icon(when (entry.type) {
-                    Kind.INCOME -> Icons.Outlined.SouthWest
-                    Kind.EXPENSE -> Icons.Outlined.NorthEast
-                    Kind.TRANSFER -> Icons.Outlined.SwapHoriz
-                }, entry.type.label, Modifier.padding(12.dp))
+            Surface(shape = RoundedCornerShape(15.dp), color = cashFlowIconBackground(entry.type)) {
+                CashFlowIcon(entry.type, entry.type.label, Modifier.padding(12.dp).size(24.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(entry.note.ifBlank { entry.category }, style = MaterialTheme.typography.titleMedium)

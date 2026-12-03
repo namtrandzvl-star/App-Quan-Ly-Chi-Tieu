@@ -91,5 +91,5 @@ fun newEntryId() = UUID.randomUUID().toString()
 
 val DEFAULT_CATEGORIES = listOf(
     "Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Giải trí",
-    "Thu nhập", "Chuyển nội bộ", UNCATEGORIZED
+    "Thu nhập", UNCATEGORIZED
 )

@@ -13,14 +13,6 @@ import java.time.temporal.TemporalAdjusters
 val VIETNAM: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 const val UNCATEGORIZED = "Chưa phân loại"
 
-internal enum class BalanceTone { POSITIVE, NEGATIVE, NEUTRAL }
-
-internal fun balanceTone(net: Long) = when {
-    net > 0 -> BalanceTone.POSITIVE
-    net < 0 -> BalanceTone.NEGATIVE
-    else -> BalanceTone.NEUTRAL
-}
-
 internal fun vnd(amount: Long) =
     "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
 
@@ -40,8 +32,16 @@ internal data class CalendarSelection(val start: LocalDate? = null, val end: Loc
 internal val REPORT_INTERVALS = listOf(Interval.DAY, Interval.WEEK, Interval.MONTH, Interval.YEAR)
 
 enum class Kind(val label: String) {
-    EXPENSE("Chi"), INCOME("Thu"), TRANSFER("Chuyển nội bộ")
+    EXPENSE("Chi"), INCOME("Thu"),
+
+    // Keep the previous enum name for transaction rows already stored in Room.
+    TRANSFER("Chuyển nội bộ")
 }
+
+internal val CASH_FLOW_KINDS = listOf(Kind.INCOME, Kind.EXPENSE)
+
+internal fun visibleCashEntries(entries: List<Entry>): List<Entry> =
+    entries.filter { it.type in CASH_FLOW_KINDS }
 
 data class Entry(
     val id: String,
@@ -97,14 +97,14 @@ data class Report(val entries: List<Entry>) {
 }
 
 fun summarize(entries: List<Entry>, period: Period) = Report(
-    entries.filter { !it.pending && it.type != Kind.TRANSFER && period.includes(it.at) }
+    visibleCashEntries(entries).filter { !it.pending && period.includes(it.at) }
 )
 
 fun foldVietnamese(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").replace('đ', 'd')
 
 private val sensitiveOrIrrelevant = Regex(
-    "\\botp\\b|\\bpin\\b|mat khau|ma xac (?:thuc|minh)|verification code|that bai|khong thanh cong|dang xu ly|quang cao|uu dai|nhac no"
+    "\\botp\\b|\\bpin\\b|mat khau|ma xac (?:thuc|minh)|verification code|chuyen noi bo|that bai|khong thanh cong|dang xu ly|quang cao|uu dai|nhac no"
 )
 private val transactionMarker = Regex("\\b(?:giao dich|bien dong|gd)\\s*[:：]?\\s*")
 private val qualifiedAmount = Regex("([+−-])\\s*(\\d{1,16}|\\d{1,3}(?:[., ]\\d{3})+)\\s*(?:vnd\\b|₫)")
