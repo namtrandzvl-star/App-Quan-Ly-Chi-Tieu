@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Expense" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FFF7EC</item>
+        <item name="android:colorAccent">#AA4A13</item>
+    </style>
+</resources>
