@@ -71,6 +71,14 @@ class DomainTest {
         assertEquals(listOf(Interval.DAY, Interval.WEEK, Interval.MONTH, Interval.YEAR), REPORT_INTERVALS)
     }
 
+    @Test fun normalizesVietnameseWithoutLosingMarksOrSplittingEmoji() {
+        val decomposed = "  Tie\u0302\u0300n nươ\u0301c  "
+        assertEquals("Tiền nước", normalizeVietnameseText(decomposed.trim()))
+        assertEquals("tien nuoc", foldVietnamese(decomposed.trim()))
+        assertEquals("ắ🙂", limitVietnameseText("a\u0306\u0301🙂b", 2))
+        assertEquals("Cà phê", limitVietnameseText("Cà phê", 30))
+    }
+
     @Test fun listsOnlyIncomeAndExpenseWithoutChangingLegacyBalances() {
         val todayAt = Instant.parse("2026-12-02T18:00:00Z").toEpochMilli()
         val entries = listOf(

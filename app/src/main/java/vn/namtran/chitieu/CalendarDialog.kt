@@ -1,5 +1,11 @@
 package vn.namtran.chitieu
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +62,6 @@ internal fun CalendarDialog(
     val currentDay = today()
     val start = fromDay?.let(LocalDate::ofEpochDay)
     val end = toDay?.let(LocalDate::ofEpochDay)
-    val firstOffset = month.atDay(1).dayOfWeek.value - 1
     var textMode by rememberSaveable { mutableStateOf(false) }
     var typedStart by rememberSaveable { mutableStateOf("") }
     var typedEnd by rememberSaveable { mutableStateOf("") }
@@ -97,7 +102,7 @@ internal fun CalendarDialog(
                             )
                         }
                     }
-                    if (!textMode) Text(
+                    if (!textMode) MotionText(
                         when {
                             start == null -> "Chọn ngày bắt đầu"
                             range && end == null -> "${start.format(displayDate)} · Chọn ngày kết thúc"
@@ -132,26 +137,35 @@ internal fun CalendarDialog(
                             }
                         }
                     }
-                    val weekCount = (firstOffset + month.lengthOfMonth() + 6) / 7
-                    for (week in 0 until weekCount) {
-                        Row(Modifier.fillMaxWidth()) {
-                            for (weekday in 0..6) {
-                                val day = week * 7 + weekday - firstOffset + 1
-                                if (day !in 1..month.lengthOfMonth()) {
-                                    Spacer(Modifier.weight(1f).height(48.dp))
-                                } else {
-                                    val date = month.atDay(day)
-                                    CalendarDay(
-                                        date = date,
-                                        isToday = date == currentDay,
-                                        selected = date == start || date == end,
-                                        bandLeft = rangeActive && date > start!! && date <= end!!,
-                                        bandRight = rangeActive && date >= start!! && date < end!!,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        val next = CalendarSelection(start, end).pick(date, range)
-                                        fromDay = next.start?.toEpochDay()
-                                        toDay = next.end?.toEpochDay()
+                    AnimatedContent(
+                        targetState = month,
+                        transitionSpec = { fadeIn(tween(TAB_ENTER_MS, easing = SettleEasing)) togetherWith fadeOut(tween(TAB_EXIT_MS)) },
+                        label = "Calendar month"
+                    ) { shown ->
+                        val firstOffset = shown.atDay(1).dayOfWeek.value - 1
+                        Column {
+                            val weekCount = (firstOffset + shown.lengthOfMonth() + 6) / 7
+                            for (week in 0 until weekCount) {
+                                Row(Modifier.fillMaxWidth()) {
+                                    for (weekday in 0..6) {
+                                        val day = week * 7 + weekday - firstOffset + 1
+                                        if (day !in 1..shown.lengthOfMonth()) {
+                                            Spacer(Modifier.weight(1f).height(48.dp))
+                                        } else {
+                                            val date = shown.atDay(day)
+                                            CalendarDay(
+                                                date = date,
+                                                isToday = date == currentDay,
+                                                selected = date == start || date == end,
+                                                bandLeft = rangeActive && date > start!! && date <= end!!,
+                                                bandRight = rangeActive && date >= start!! && date < end!!,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                val next = CalendarSelection(start, end).pick(date, range)
+                                                fromDay = next.start?.toEpochDay()
+                                                toDay = next.end?.toEpochDay()
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -176,6 +190,16 @@ private fun CalendarDay(
     modifier: Modifier, onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val marker by animateColorAsState(
+        if (selected) colors.primary else Color.Transparent, tween(TAB_ENTER_MS, easing = SettleEasing), label = "Calendar selection"
+    )
+    val foreground by animateColorAsState(
+        if (selected) colors.onPrimary else colors.onSurface, tween(TAB_ENTER_MS), label = "Calendar day text"
+    )
+    val rangeTint by animateColorAsState(
+        if (bandLeft || bandRight) colors.secondaryContainer else Color.Transparent,
+        tween(TAB_ENTER_MS), label = "Calendar range color"
+    )
     val description = date.format(displayDate) + if (isToday) ", hôm nay" else ""
     Box(
         modifier.height(48.dp)
@@ -183,7 +207,7 @@ private fun CalendarDay(
                 val stripeHeight = 34.dp.toPx()
                 val left = if (bandLeft) 0f else size.width / 2
                 val right = if (bandRight) size.width else size.width / 2
-                if (left < right) drawRect(colors.secondaryContainer, Offset(left, (size.height - stripeHeight) / 2),
+                if (left < right) drawRect(rangeTint, Offset(left, (size.height - stripeHeight) / 2),
                     Size(right - left, stripeHeight))
             }
             .selectable(selected || (bandLeft && bandRight), onClick = onClick, role = Role.Button)
@@ -192,8 +216,8 @@ private fun CalendarDay(
     ) {
         Surface(
             Modifier.size(34.dp), shape = CircleShape,
-            color = if (selected) colors.primary else Color.Transparent,
-            contentColor = if (selected) colors.onPrimary else colors.onSurface,
+            color = marker,
+            contentColor = foreground,
             border = if (isToday && !selected) BorderStroke(1.dp, colors.primary) else null
         ) {
             Box(contentAlignment = Alignment.Center) {

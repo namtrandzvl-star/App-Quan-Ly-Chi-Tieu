@@ -1,5 +1,9 @@
 package vn.namtran.chitieu
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
@@ -84,7 +88,7 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) {
                     Icon(Icons.Outlined.CalendarToday, "Chọn khoảng ngày", Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(periodLabel(period), style = MaterialTheme.typography.labelLarge)
+                    MotionText(periodLabel(period), style = MaterialTheme.typography.labelLarge)
                 }
                 IconButton(enabled = custom == null, onClick = { anchorInput = interval.shift(anchor, 1).toString() }) {
                     Icon(Icons.Outlined.ChevronRight, "Kỳ sau")
@@ -99,28 +103,34 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
             Spacer(Modifier.height(7.dp))
             AmountCell("Chênh lệch", report.net, Modifier.fillMaxWidth(), signed = true)
         }
-        if (segments.isEmpty()) item {
-            EmptyCard("Chưa có khoản chi trong kỳ", "Khoản chi đã xác nhận sẽ xuất hiện ở đây.")
-        } else item {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Chi theo danh mục", style = MaterialTheme.typography.titleLarge)
-                    Ring(segments, report.expense, active) { index ->
-                        active = index
-                        segments.getOrNull(index)?.category?.let { showCategory(period, it) }
-                    }
-                    segments.forEachIndexed { index, segment ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+        item {
+            AnimatedContent(
+                targetState = segments.isEmpty(),
+                transitionSpec = { fadeIn(tween(TAB_ENTER_MS)) togetherWith fadeOut(tween(TAB_EXIT_MS)) },
+                label = "Report chart visibility"
+            ) { empty ->
+                if (empty) EmptyCard("Chưa có khoản chi trong kỳ", "Khoản chi đã xác nhận sẽ xuất hiện ở đây.")
+                else
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Chi theo danh mục", style = MaterialTheme.typography.titleLarge)
+                        Ring(segments, report.expense, active) { index ->
                             active = index
-                            segment.category?.let { showCategory(period, it) }
-                        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Surface(Modifier.size(12.dp), shape = CircleShape, color = ringColors[index]) {}
-                            Text(segment.label, Modifier.weight(1f))
-                            Text("${vnd(segment.amount)} · ${(100.0 * segment.amount / report.expense).roundToInt()}%")
+                            segments.getOrNull(index)?.category?.let { showCategory(period, it) }
                         }
+                        segments.forEachIndexed { index, segment ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                                active = index
+                                segment.category?.let { showCategory(period, it) }
+                            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(Modifier.size(12.dp), shape = CircleShape, color = ringColors[index]) {}
+                                Text(segment.label, Modifier.weight(1f))
+                                Text("${vnd(segment.amount)} · ${(100.0 * segment.amount / report.expense).roundToInt()}%")
+                            }
+                        }
+                        if (categories.size > 6) TextButton(onClick = { showCategory(period, null) }) { Text("Xem tất cả khoản chi") }
+                        selected?.let { Text(it.label + " · " + vnd(it.amount), style = MaterialTheme.typography.labelLarge) }
                     }
-                    if (categories.size > 6) TextButton(onClick = { showCategory(period, null) }) { Text("Xem tất cả khoản chi") }
-                    selected?.let { Text(it.label + " · " + vnd(it.amount), style = MaterialTheme.typography.labelLarge) }
                 }
             }
         }
@@ -176,7 +186,7 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(selected?.let(segments::getOrNull)?.label ?: "Tổng chi", style = MaterialTheme.typography.labelMedium)
-                Text(vnd(selected?.let(segments::getOrNull)?.amount ?: total), style = MaterialTheme.typography.titleMedium)
+                MotionText(vnd(selected?.let(segments::getOrNull)?.amount ?: total), style = MaterialTheme.typography.titleMedium)
             }
         }
     }

@@ -100,6 +100,16 @@ fun summarize(entries: List<Entry>, period: Period) = Report(
     visibleCashEntries(entries).filter { !it.pending && period.includes(it.at) }
 )
 
+
+internal fun normalizeVietnameseText(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFC)
+
+internal fun limitVietnameseText(text: String, limit: Int): String {
+    val normalized = normalizeVietnameseText(text)
+    val size = normalized.codePointCount(0, normalized.length)
+    return if (size <= limit) normalized else normalized.substring(0, normalized.offsetByCodePoints(0, limit))
+}
+
 fun foldVietnamese(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").replace('đ', 'd')
 

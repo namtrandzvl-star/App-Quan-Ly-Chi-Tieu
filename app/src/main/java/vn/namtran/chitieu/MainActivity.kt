@@ -92,6 +92,13 @@ private fun ExpenseApp(
         entries.map { it.category }).distinct()
     val tags = (labels.filter { it.group == "tag" }.map { it.name } + entries.flatMap { it.tags }).distinct()
     val scope = rememberCoroutineScope()
+    val messages = remember { SnackbarHostState() }
+    fun feedback(text: String) {
+        scope.launch {
+            messages.currentSnackbarData?.dismiss()
+            messages.showSnackbar(text)
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -116,6 +123,7 @@ private fun ExpenseApp(
 
     Scaffold(
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(messages) },
         bottomBar = { BottomBar(tab) { tab = it } },
         floatingActionButton = {
             AnimatedVisibility(
@@ -162,7 +170,14 @@ private fun ExpenseApp(
                             filterCategory, { filterCategory = it }, filterSource, { filterSource = it }, filterTags,
                             { name -> filterTags = ArrayList(if (name in filterTags) filterTags - name else filterTags + name) },
                             pendingOnly, { pendingOnly = it; confirmedOnly = false },
-                            confirmedOnly, { confirmedOnly = false }, periodFilter, ::setPeriod, ::showEntry
+                            confirmedOnly, { confirmedOnly = false }, periodFilter,
+                            {
+                                setPeriod(null)
+                                filterKind = null
+                                filterCategory = null
+                                confirmedOnly = false
+                            },
+                            ::showEntry
                         )
                         Destination.REPORTS -> Reports(entries, padding) { period, category ->
                             filterKind = Kind.EXPENSE
@@ -176,7 +191,7 @@ private fun ExpenseApp(
                             tab = Destination.ENTRIES
                         }
                         Destination.SETTINGS -> PreferencesScreen(
-                            app, access, openAccess, categories, tags, padding
+                            app, access, openAccess, categories, tags, padding, ::feedback
                         )
                     }
                 }
@@ -194,9 +209,12 @@ private fun ExpenseApp(
                     if (selected == null) app.store.addEntry(value) else app.store.update(value)
                     editorId = null
                     adding = false
+                    feedback(if (selected?.pending == true) "Đã xác nhận giao dịch" else "Đã lưu giao dịch")
                 }
             },
-            onDelete = selected?.let { { scope.launch { app.store.delete(it.id); editorId = null } } }
+            onDelete = selected?.let { entry ->
+                { scope.launch { app.store.delete(entry.id); editorId = null; feedback("Đã xóa giao dịch") } }
+            }
         )
     }
 }
@@ -231,7 +249,7 @@ private fun Dashboard(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text("Chênh lệch tháng này", color = palette.heroText, style = MaterialTheme.typography.titleSmall)
-                Text(signedVnd(report.net), color = palette.heroText, style = MaterialTheme.typography.headlineMedium)
+                MotionText(signedVnd(report.net), color = palette.heroText, style = MaterialTheme.typography.headlineMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AmountCell("Tổng thu", report.income, Modifier.weight(1f), heroText = palette.heroText)
                     AmountCell("Tổng chi", report.expense, Modifier.weight(1f), heroText = palette.heroText)
@@ -261,7 +279,7 @@ internal fun AmountCell(title: String, value: Long, modifier: Modifier = Modifie
         if (heroText != null) Color.White.copy(alpha = .22f) else localPalette.surfaceVariant) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = foreground, style = MaterialTheme.typography.labelMedium)
-            Text(if (signed) signedVnd(value) else vnd(value), color = foreground, style = MaterialTheme.typography.titleMedium)
+            MotionText(if (signed) signedVnd(value) else vnd(value), color = foreground, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

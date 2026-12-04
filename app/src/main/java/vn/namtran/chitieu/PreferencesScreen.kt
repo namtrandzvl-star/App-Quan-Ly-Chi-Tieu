@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PreferencesScreen(
     app: ExpenseApplication, access: Boolean, openAccess: () -> Unit, categories: List<String>,
-    tags: List<String>, padding: PaddingValues
+    tags: List<String>, padding: PaddingValues, feedback: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(BankSource.entries.filter { app.sources.getBoolean(it.packageId, false) }.toSet()) }
@@ -26,7 +26,7 @@ internal fun PreferencesScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("Thông báo ngân hàng", style = MaterialTheme.typography.titleLarge)
                     Text("Khi bạn cấp quyền, Android cho phép ứng dụng nhận thông báo. Chỉ nguồn bạn bật bên dưới được xử lý. Khoản thu hoặc chi nhận dạng được lưu trên máy và chờ bạn duyệt.")
-                    Text(if (access) "Quyền thông báo đã bật" else "Chưa có quyền truy cập thông báo",
+                    MotionText(if (access) "Quyền thông báo đã bật" else "Chưa có quyền truy cập thông báo",
                         style = MaterialTheme.typography.labelLarge)
                     OutlinedButton(onClick = openAccess) { Text("Mở cài đặt quyền Android") }
                 }
@@ -53,7 +53,7 @@ internal fun PreferencesScreen(
                         OutlinedButton(onClick = {
                             sampleStatus = app.postDebugSample()
                         }) { Text("Thêm thông báo mẫu") }
-                        sampleStatus?.let { Text(it) }
+                        sampleStatus?.let { MotionText(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
             }
@@ -75,14 +75,14 @@ internal fun PreferencesScreen(
         val category = group == "category"
         val existing = if (category) categories else tags
         var name by remember { mutableStateOf("") }
-        val label = name.trim()
-        val duplicate = existing.any { it.equals(label, ignoreCase = true) }
+        val label = limitVietnameseText(name.trim(), 35)
+        val duplicate = existing.any { normalizeVietnameseText(it).equals(label, ignoreCase = true) }
         AlertDialog(onDismissRequest = { newLabel = null }, title = { Text(if (category) "Thêm danh mục" else "Thêm tag") },
-            text = { OutlinedTextField(name, { name = it.take(35) }, label = { Text("Tên") }, singleLine = true,
+            text = { VietnameseTextField(name, { name = it }, "Tên", singleLine = true, limit = 35,
                 isError = duplicate, supportingText = if (duplicate) ({ Text("Tên đã tồn tại.") }) else null) },
             confirmButton = {
                 Button(enabled = label.isNotEmpty() && !duplicate && ',' !in label, onClick = {
-                    scope.launch { app.store.addLabel(group, label); newLabel = null }
+                    scope.launch { app.store.addLabel(group, label); newLabel = null; feedback(if (category) "Đã thêm danh mục" else "Đã thêm tag") }
                 }) { Text("Lưu") }
             }, dismissButton = { TextButton(onClick = { newLabel = null }) { Text("Hủy") } })
     }
@@ -90,7 +90,7 @@ internal fun PreferencesScreen(
         onDismissRequest = { confirmClear = false },
         title = { Text("Xóa toàn bộ dữ liệu?") },
         text = { Text("Giao dịch, danh mục tự tạo và tag sẽ bị xóa khỏi thiết bị.") },
-        confirmButton = { Button(onClick = { scope.launch { app.store.clear(); confirmClear = false; sampleStatus = null } }) { Text("Xóa dữ liệu") } },
+        confirmButton = { Button(onClick = { scope.launch { app.store.clear(); confirmClear = false; sampleStatus = null; feedback("Đã xóa dữ liệu trên thiết bị") } }) { Text("Xóa dữ liệu") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Hủy") } }
     )
 }

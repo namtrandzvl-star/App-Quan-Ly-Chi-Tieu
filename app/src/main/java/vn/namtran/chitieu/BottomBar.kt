@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val RailSidePadding = 10.dp
-private val RailHeight = 72.dp
-private val DiscCenter = 24.dp
-private val IdleIconCenter = 45.dp
+private val RailHeight = 80.dp
+private val DiscCenter = 26.dp
+private val IdleIconCenter = 50.dp
 private const val RAIL_MOTION_MS = 410
 private const val ICON_RISE_DELAY_MS = 120
 
@@ -52,20 +52,20 @@ internal fun BottomBar(active: Destination, select: (Destination) -> Unit) {
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.widthIn(max = 308.dp).fillMaxWidth().height(RailHeight)) {
+        Box(Modifier.widthIn(max = 344.dp).fillMaxWidth().height(RailHeight)) {
             Canvas(Modifier.matchParentSize()) {
                 val side = RailSidePadding.toPx()
                 val slot = (size.width - 2 * side) / tabs.size
                 val index = if (layoutDirection == LayoutDirection.Rtl) tabs.lastIndex - lane.value else lane.value
                 val centerX = side + slot * (index + .5f)
-                val railTop = 20.dp.toPx()
+                val railTop = 22.dp.toPx()
                 val railBottom = size.height - 3.dp.toPx()
                 val corner = 12.dp.toPx()
-                val bottomCorner = 22.dp.toPx()
-                val half = minOf(37.dp.toPx(), slot * .53f)
+                val bottomCorner = 24.dp.toPx()
+                val half = minOf(40.dp.toPx(), slot * .53f)
                 val left = maxOf(corner, centerX - half)
                 val right = minOf(size.width - corner, centerX + half)
-                val depth = 35.dp.toPx()
+                val depth = 38.dp.toPx()
                 val bowlShoulder = half * .73f
                 val shoulderY = railTop + depth * .53f
                 val lowPoint = railTop + depth
@@ -96,7 +96,7 @@ internal fun BottomBar(active: Destination, select: (Destination) -> Unit) {
                 drawPath(rail, colors.outline.copy(alpha = .3f), style = Stroke(.7.dp.toPx()))
 
                 val discCenter = Offset(centerX, DiscCenter.toPx())
-                val radius = minOf(22.dp.toPx(), half * .65f)
+                val radius = minOf(24.dp.toPx(), half * .65f)
                 drawCircle(colors.scrim.copy(alpha = .13f), radius, discCenter + Offset(0f, 2.dp.toPx()))
                 drawCircle(colors.primary, radius, discCenter)
                 drawCircle(colors.onPrimary.copy(alpha = .22f), radius - .5.dp.toPx(), discCenter, style = Stroke(1.dp.toPx()))
@@ -134,7 +134,7 @@ internal fun BottomBar(active: Destination, select: (Destination) -> Unit) {
                     ) {
                         Icon(
                             destination.icon, destination.title,
-                            Modifier.size(23.dp).graphicsLayer {
+                            Modifier.size(25.dp).graphicsLayer {
                                 val raised = lift.value
                                 val mid = (IdleIconCenter - RailHeight / 2).toPx()
                                 translationY = mid + (DiscCenter - IdleIconCenter).toPx() * raised

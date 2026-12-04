@@ -25,7 +25,7 @@ internal fun History(
     search: String, onSearch: (String) -> Unit, type: Kind?, onType: (Kind?) -> Unit,
     category: String?, onCategory: (String?) -> Unit, source: String?, onSource: (String?) -> Unit,
     selectedTags: List<String>, onTag: (String) -> Unit, pending: Boolean, onPending: (Boolean) -> Unit,
-    confirmedOnly: Boolean, clearConfirmedOnly: () -> Unit, period: Period?, onPeriod: (Period?) -> Unit, open: (String) -> Unit
+    confirmedOnly: Boolean, clearConfirmedOnly: () -> Unit, period: Period?, clearReportPeriod: () -> Unit, open: (String) -> Unit
 ) {
     val term = foldVietnamese(search.trim())
     val visibleType = type?.takeIf(CASH_FLOW_KINDS::contains)
@@ -38,11 +38,10 @@ internal fun History(
             (term.isEmpty() || foldVietnamese("${it.note} ${it.category} ${it.tags.joinToString(" ")} ${it.source} ${it.amount}").contains(term))
     }
     var expand by rememberSaveable { mutableStateOf(false) }
-    var pickDates by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = screenPadding(padding, 78), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Giao dịch") }
         item {
-            OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Tìm theo ghi chú, danh mục hoặc tag") }, singleLine = true)
+            VietnameseTextField(search, onSearch, "Tìm theo ghi chú, danh mục hoặc tag", Modifier.fillMaxWidth(), singleLine = true)
         }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,8 +52,7 @@ internal fun History(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(expand || category != null || source != null || selectedTags.isNotEmpty(),
                     { expand = !expand }, { Text("Bộ lọc") })
-                FilterChip(period != null, { pickDates = true }, { Text(period?.let(::periodLabel) ?: "Chọn kỳ") })
-                if (period != null) TextButton(onClick = { onPeriod(null) }) { Text("Bỏ kỳ") }
+                if (period != null) TextButton(onClick = clearReportPeriod) { Text("Bỏ lọc theo báo cáo") }
             }
             if (confirmedOnly) FilterChip(true, clearConfirmedOnly, { Text("Đã xác nhận") })
             AnimatedVisibility(
@@ -85,7 +83,6 @@ internal fun History(
             EntryCard(entry, Modifier.animateItem()) { open(entry.id) }
         }
     }
-    if (pickDates) DatesDialog(period, { pickDates = false }) { onPeriod(it); pickDates = false }
 }
 
 @Composable
@@ -121,7 +118,7 @@ internal fun EntryEditor(
     val amountValue = amount.toLongOrNull()?.takeIf { it in 1..999_999_999_999L }
     val dateValue = civilDate(date) ?: entry?.date() ?: today()
     var openCalendar by rememberSaveable { mutableStateOf(false) }
-    val tagList = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val tagList = limitVietnameseText(tags, 250).split(',').map { normalizeVietnameseText(it.trim()) }.filter { it.isNotEmpty() }.distinct()
     val categorySuggestion = suggestedCategory(note, kind)
     val fieldsValid = amountValue != null
     AlertDialog(
@@ -142,7 +139,7 @@ internal fun EntryEditor(
                         )
                     }
                 }
-                Text(if (kind == Kind.INCOME) "Tiền nhận vào" else "Tiền trả ra",
+                MotionText(if (kind == Kind.INCOME) "Tiền nhận vào" else "Tiền trả ra",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(amount, { amount = it.filter { ch -> ch in '0'..'9' }.take(12) }, Modifier.fillMaxWidth(),
@@ -151,13 +148,12 @@ internal fun EntryEditor(
                 OutlinedButton(onClick = { openCalendar = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Ngày · "+dateValue.format(displayDate))
                 }
-                OutlinedTextField(note, { note = it.take(140) }, Modifier.fillMaxWidth(), label = { Text("Ghi chú") })
+                VietnameseTextField(note, { note = it }, "Ghi chú", Modifier.fillMaxWidth(), limit = 140)
                 LabeledMenu("Danh mục", category, categories) { category = it }
                 if (category == UNCATEGORIZED && categorySuggestion != UNCATEGORIZED) {
                     AssistChip(onClick = { category = categorySuggestion }, label = { Text("Chọn $categorySuggestion") })
                 }
-                OutlinedTextField(tags, { tags = it.take(250) }, Modifier.fillMaxWidth(),
-                    label = { Text("Tag, cách nhau bằng dấu phẩy") })
+                VietnameseTextField(tags, { tags = it }, "Tag, cách nhau bằng dấu phẩy", Modifier.fillMaxWidth(), limit = 250)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(savedTags) { name ->
                         FilterChip(name in tagList, {
@@ -178,7 +174,7 @@ internal fun EntryEditor(
                 val validAmount = amountValue ?: return@Button
                 submitting = true
                 onSave(Entry(draftId, validAmount, kind, at, category, tagList,
-                    note.trim(), entry?.source ?: "Nhập tay", false, entry?.fingerprint))
+                    limitVietnameseText(note.trim(), 140), entry?.source ?: "Nhập tay", false, entry?.fingerprint))
             }) { Text(if (entry?.pending == true) "Xác nhận" else "Lưu") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Hủy") } }
