@@ -10,19 +10,22 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -132,17 +135,19 @@ internal fun BottomBar(active: Destination, select: (Destination) -> Unit) {
                         ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            destination.icon, destination.title,
-                            Modifier.size(25.dp).graphicsLayer {
-                                val raised = lift.value
-                                val mid = (IdleIconCenter - RailHeight / 2).toPx()
-                                translationY = mid + (DiscCenter - IdleIconCenter).toPx() * raised
-                                scaleX = (1f + raised * .24f) * pressScale.value
-                                scaleY = scaleX
-                            },
-                            tint = lerp(colors.onSurfaceVariant, colors.onPrimary, lift.value)
-                        )
+                        val painter = rememberVectorPainter(destination.icon)
+                        Canvas(Modifier.size(25.dp).semantics {
+                            contentDescription = destination.title
+                        }.graphicsLayer {
+                            val raised = lift.value
+                            val mid = (IdleIconCenter - RailHeight / 2).toPx()
+                            translationY = mid + (DiscCenter - IdleIconCenter).toPx() * raised
+                            scaleX = (1f + raised * .24f) * pressScale.value
+                            scaleY = scaleX
+                        }) {
+                            val tint = lerp(colors.onSurfaceVariant, colors.onPrimary, lift.value)
+                            with(painter) { draw(size, colorFilter = ColorFilter.tint(tint)) }
+                        }
                     }
                 }
             }

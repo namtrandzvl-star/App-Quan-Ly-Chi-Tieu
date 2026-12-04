@@ -27,16 +27,29 @@ internal fun History(
     selectedTags: List<String>, onTag: (String) -> Unit, pending: Boolean, onPending: (Boolean) -> Unit,
     confirmedOnly: Boolean, clearConfirmedOnly: () -> Unit, period: Period?, clearReportPeriod: () -> Unit, open: (String) -> Unit
 ) {
-    val term = foldVietnamese(search.trim())
+    val term = remember(search) { foldVietnamese(search.trim()) }
     val visibleType = type?.takeIf(CASH_FLOW_KINDS::contains)
-    val filtered = entries.filter {
-        (visibleType == null || it.type == visibleType) && (category == null || it.category == category) &&
-            (source == null || it.source == source) && (!pending || it.pending) &&
-            (!confirmedOnly || !it.pending) &&
-            (period == null || period.includes(it.at)) &&
-            (selectedTags.isEmpty() || it.tags.any(selectedTags::contains)) &&
-            (term.isEmpty() || foldVietnamese("${it.note} ${it.category} ${it.tags.joinToString(" ")} ${it.source} ${it.amount}").contains(term))
+    val candidates = remember(entries, visibleType, category, source, pending, confirmedOnly, period, selectedTags) {
+        entries.filter {
+            (visibleType == null || it.type == visibleType) && (category == null || it.category == category) &&
+                (source == null || it.source == source) && (!pending || it.pending) &&
+                (!confirmedOnly || !it.pending) && (period == null || period.includes(it.at)) &&
+                (selectedTags.isEmpty() || it.tags.any(selectedTags::contains))
+        }
     }
+    // Build the search index on the first nonblank query, then reuse it while typing.
+    val searchIndex = remember(candidates) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            candidates.map { foldVietnamese("${it.note} ${it.category} ${it.tags.joinToString(" ")} ${it.source} ${it.amount}") }
+        }
+    }
+    val filtered = remember(candidates, term) {
+        if (term.isEmpty()) candidates else {
+            val terms = searchIndex.value
+            candidates.filterIndexed { index, _ -> terms[index].contains(term) }
+        }
+    }
+    val sources = remember(entries) { listOf("Tất cả") + entries.map { it.source }.distinct() }
     var expand by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = screenPadding(padding, 78), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Giao dịch") }
@@ -64,7 +77,7 @@ internal fun History(
                     LabeledMenu("Danh mục", category ?: "Tất cả", listOf("Tất cả") + categories) {
                         onCategory(it.takeUnless { name -> name == "Tất cả" })
                     }
-                    LabeledMenu("Nguồn", source ?: "Tất cả", listOf("Tất cả") + entries.map { it.source }.distinct()) {
+                    LabeledMenu("Nguồn", source ?: "Tất cả", sources) {
                         onSource(it.takeUnless { name -> name == "Tất cả" })
                     }
                     if (tags.isNotEmpty()) {

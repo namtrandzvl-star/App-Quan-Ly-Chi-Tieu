@@ -7,14 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -32,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,9 +86,13 @@ private fun ExpenseApp(
     palette: BalancePalette, access: Boolean, openAccess: () -> Unit
 ) {
     val labels by app.store.labels.collectAsStateWithLifecycle(initialValue = emptyList())
-    val categories = (DEFAULT_CATEGORIES + labels.filter { it.group == "category" }.map { it.name } +
-        entries.map { it.category }).distinct()
-    val tags = (labels.filter { it.group == "tag" }.map { it.name } + entries.flatMap { it.tags }).distinct()
+    val categories = remember(labels, entries) {
+        (DEFAULT_CATEGORIES + labels.filter { it.group == "category" }.map { it.name } +
+            entries.map { it.category }).distinct()
+    }
+    val tags = remember(labels, entries) {
+        (labels.filter { it.group == "tag" }.map { it.name } + entries.flatMap { it.tags }).distinct()
+    }
     val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
     fun feedback(text: String) {
@@ -100,6 +102,16 @@ private fun ExpenseApp(
         }
     }
     var tab by rememberSaveable { mutableStateOf(Destination.HOME) }
+    var previousTab by remember { mutableStateOf(tab) }
+    val tabOffset = remember(tab) {
+        Animatable(tab.ordinal.compareTo(previousTab.ordinal).toFloat())
+    }
+    LaunchedEffect(tabOffset) {
+        previousTab = tab
+        if (tabOffset.value != 0f) {
+            tabOffset.animateTo(0f, tween(TAB_ENTER_MS, easing = SettleEasing))
+        }
+    }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -141,17 +153,10 @@ private fun ExpenseApp(
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             listOf(color.surfaceVariant, color.background, color.background)
         ))) {
-            val travel = with(LocalDensity.current) { 16.dp.roundToPx() }
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                    (fadeIn(tween(TAB_ENTER_MS)) +
-                        slideInHorizontally(tween(TAB_ENTER_MS, easing = SettleEasing)) { direction * travel })
-                        .togetherWith(fadeOut(tween(TAB_EXIT_MS)))
-                },
-                label = "expense tab"
-            ) { destination ->
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                translationX = 16.dp.toPx() * tabOffset.value
+            }) {
+                val destination = tab
                 tabState.SaveableStateProvider(destination.name) {
                     when (destination) {
                         Destination.HOME -> Dashboard(entries, date, monthly, palette, padding, ::showEntry) {
@@ -239,7 +244,7 @@ private fun Dashboard(
     entries: List<Entry>, date: LocalDate, report: Report, palette: BalancePalette,
     padding: PaddingValues, open: (String) -> Unit, review: () -> Unit
 ) {
-    val pending = entries.count { it.pending }
+    val pending = remember(entries) { entries.count { it.pending } }
     LazyColumn(contentPadding = screenPadding(padding, 78), verticalArrangement = Arrangement.spacedBy(13.dp)) {
         item { ScreenTitle("Tổng quan", "Tháng ${date.monthValue} / ${date.year}") }
         item {

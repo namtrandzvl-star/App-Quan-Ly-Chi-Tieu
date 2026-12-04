@@ -65,11 +65,16 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
     }
     var choose by rememberSaveable { mutableStateOf(false) }
     val period = custom ?: interval.period(anchor)
-    val report = summarize(entries, period)
+    val report = remember(entries, period) { summarize(entries, period) }
     val categories = report.expensesByCategory
-    val segments = if (categories.size <= 6) categories.map { Segment(it.first, it.second, it.first) } else
-        categories.take(5).map { Segment(it.first, it.second, it.first) } +
-            Segment("Nhóm còn lại", categories.drop(5).sumOf { it.second }, null)
+    val segments = remember(categories) {
+        if (categories.size <= 6) {
+            categories.map { Segment(it.first, it.second, it.first) }
+        } else {
+            categories.take(5).map { Segment(it.first, it.second, it.first) } +
+                Segment("Nhóm còn lại", categories.drop(5).sumOf { it.second }, null)
+        }
+    }
     var active by remember(period) { mutableStateOf<Int?>(null) }
     val selected = active?.let(segments::getOrNull)
     LazyColumn(contentPadding = screenPadding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {

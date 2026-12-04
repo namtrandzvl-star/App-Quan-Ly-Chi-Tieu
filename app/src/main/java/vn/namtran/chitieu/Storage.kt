@@ -3,7 +3,9 @@ package vn.namtran.chitieu
 import android.app.Application
 import android.content.Context
 import androidx.room.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import java.util.UUID
@@ -65,7 +67,9 @@ abstract class ExpenseDatabase : RoomDatabase() {
 class ExpenseStore(context: Context) {
     private val db = Room.databaseBuilder(context, ExpenseDatabase::class.java, "chi-tieu.db").build()
     private val dao = db.dao()
-    val entries = dao.entries().map { rows -> rows.map(EntryRow::domain) }
+    val entries = dao.entries()
+        .map { rows -> rows.map(EntryRow::domain) }
+        .flowOn(Dispatchers.Default)
     val labels = dao.labels()
 
     suspend fun addEntry(entry: Entry) = dao.add(entry.row())
