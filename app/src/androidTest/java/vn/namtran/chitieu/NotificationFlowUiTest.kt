@@ -2,12 +2,13 @@ package vn.namtran.chitieu
 
 import android.annotation.SuppressLint
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
@@ -22,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 import java.time.Instant
 
 class NotificationFlowUiTest {
@@ -56,11 +58,10 @@ class NotificationFlowUiTest {
         try {
             app.sources.edit().also { edit -> savedSources.keys.forEach { edit.putBoolean(it.packageId, false) } }.commit()
             if (Build.VERSION.SDK_INT >= 33) {
+                grantNotificationPermission(app)
                 assumeTrue("Enable notifications for the debug app before running this test.", manager.areNotificationsEnabled())
             }
-            manager.createNotificationChannel(NotificationChannel(
-                SAMPLE_CHANNEL, "Giao dịch mô phỏng", NotificationManager.IMPORTANCE_LOW
-            ))
+            manager.ensureSampleChannel()
             shell("cmd notification allow_listener $listener")
             assertTrue(app.hasListenerAccess())
 
@@ -99,8 +100,75 @@ class NotificationFlowUiTest {
         }
     }
 
-    private fun shell(command: String) {
+
+    @SuppressLint("MissingPermission")
+    @Test
+    fun importsExplicitReceiptWithoutPlusSign() = runBlocking {
+        val app = compose.activity.application as ExpenseApplication
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val listener = "${app.packageName}/.BankNotificationListener"
+        val previousAccess = app.hasListenerAccess()
+        val originalIds = app.store.entries.first().mapTo(mutableSetOf()) { it.id }
+        val id = (System.nanoTime() and 0x3FFFFFFF).toInt()
+        val amount = 32_101L
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                grantNotificationPermission(app)
+                assumeTrue(manager.areNotificationsEnabled())
+            }
+            manager.ensureSampleChannel()
+            shell("cmd notification allow_listener $listener")
+            assertTrue(app.hasListenerAccess())
+            // Wait for binding before posting, so this exercises the parser instead of a listener startup race.
+            withTimeout(10_000) {
+                while (!shell("dumpsys notification listeners")
+                        .substringAfter("Live notification listeners", "").substringBefore("Snoozed notification listeners")
+                        .contains("BankNotificationListener")) {
+                    kotlinx.coroutines.delay(100)
+                }
+            }
+            shell("dumpsys gfxinfo ${app.packageName} reset")
+            manager.notify(id, Notification.Builder(app, SAMPLE_CHANNEL)
+                .setSmallIcon(R.drawable.ic_expense)
+                .setContentTitle("Biến động số dư")
+                .setContentText("Bạn vừa nhận được 32.101 VND. Số dư: 150.000 VND")
+                .build())
+            val receipt = withTimeoutOrNull(4_000) {
+                app.store.entries.first { entries ->
+                    entries.any { it.id !in originalIds && it.amount == amount && it.source == SAMPLE_SOURCE }
+                }.first { it.id !in originalIds && it.amount == amount && it.source == SAMPLE_SOURCE }
+            }
+            if (InstrumentationRegistry.getArguments().getString("captureReceiptQa") == "true") {
+                shell("cmd statusbar expand-notifications")
+                kotlinx.coroutines.delay(800)
+                shell("screencap -p /data/local/tmp/receipt-notification.png")
+                shell("cmd statusbar collapse")
+                kotlinx.coroutines.delay(800)
+                File(app.cacheDir, "receipt-dashboard.txt").writeText(compose.onRoot().printToString(maxDepth = 12))
+                if (receipt != null) {
+                    compose.onNodeWithText("giao dịch cần xem lại", substring = true).performClick()
+                    compose.onNodeWithText("+32.101 ₫").assertExists()
+                    File(app.cacheDir, "receipt-review.txt").writeText(compose.onRoot().printToString(maxDepth = 12))
+                }
+                kotlinx.coroutines.delay(250)
+                shell("screencap -p /data/local/tmp/receipt-dashboard.png")
+                File(app.cacheDir, "receipt-framestats.txt").writeText(shell("dumpsys gfxinfo ${app.packageName} framestats"))
+                File(app.cacheDir, "receipt-meminfo.txt").writeText(shell("dumpsys meminfo ${app.packageName}"))
+            }
+            assertNotNull("The posted receipt should appear in the review queue", receipt)
+            assertEquals(Kind.INCOME, receipt?.type)
+            assertEquals(true, receipt?.pending)
+        } finally {
+            manager.cancel(id)
+            if (!previousAccess) shell("cmd notification disallow_listener $listener")
+            app.store.entries.first()
+                .filter { it.id !in originalIds && it.amount == amount && it.source == SAMPLE_SOURCE }
+                .forEach { app.store.delete(it.id) }
+        }
+    }
+
+    private fun shell(command: String): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().decodeToString() }
     }
 }

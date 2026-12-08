@@ -11,8 +11,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 
-internal const val SAMPLE_CHANNEL = "debug_expense_sample"
+internal const val SAMPLE_CHANNEL = "debug_expense_sample_silent_badge"
 internal const val SAMPLE_SOURCE = "Thông báo mẫu"
+
+internal fun NotificationManager.ensureSampleChannel() {
+    createNotificationChannel(NotificationChannel(SAMPLE_CHANNEL, "Giao dịch mô phỏng", NotificationManager.IMPORTANCE_LOW)
+        .apply { setShowBadge(false) })
+}
 
 @SuppressLint("MissingPermission")
 internal fun Context.postDebugSample(): String {
@@ -24,7 +29,7 @@ internal fun Context.postDebugSample(): String {
         return "Bật quyền gửi thông báo cho bản debug, rồi thử lại."
     }
     val manager = getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(SAMPLE_CHANNEL, "Giao dịch mô phỏng", NotificationManager.IMPORTANCE_LOW))
+    manager.ensureSampleChannel()
     if (manager.getNotificationChannel(SAMPLE_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
         return "Kênh giao dịch mô phỏng hiện đang tắt."
     }

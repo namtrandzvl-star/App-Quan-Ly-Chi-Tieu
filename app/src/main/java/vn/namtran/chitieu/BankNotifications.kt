@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +46,23 @@ class BankNotificationListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val body = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: return
-        val notice = if (bank == null) parseTransaction(title, body) ?: return else bank.parse(title, body) ?: return
+        val notice = if (bank == null) parseTransaction(title, body) else bank.parse(title, body)
+        if (notice == null) {
+            if (BuildConfig.DEBUG) Log.d("BankNotificationImport", "Skipped unsupported transaction format")
+            return
+        }
         val eventTime = active[sbn.key]?.takeIf { it.first == notice }?.second ?: sbn.postTime
         active[sbn.key] = notice to eventTime
         val fingerprint = notificationFingerprint(notice, sbn.packageName, sbn.key, eventTime)
         scope.launch {
             if (if (isSample) app.hasListenerAccess() else bank != null && arePostsAllowed(app, bank)) {
-                app.store.addEntry(notice.toEntry(label, sbn.postTime, fingerprint))
+                val entry = notice.toEntry(label, eventTime, fingerprint)
+                val category = ruleCategory("$title $body", app.store.currentRules())
+                val inserted = app.store.addEntry(entry.copy(category = category ?: entry.category)) != -1L
+                if (inserted) app.reviewNotifications.bankImported()
+                if (BuildConfig.DEBUG) {
+                    Log.d("BankNotificationImport", if (inserted) "Queued ${notice.type.name} for review" else "Skipped duplicate")
+                }
             }
         }
     }

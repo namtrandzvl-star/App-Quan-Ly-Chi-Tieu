@@ -13,8 +13,10 @@ import java.time.temporal.TemporalAdjusters
 val VIETNAM: ZoneId = ZoneId.of("Asia/Ho_Chi_Minh")
 const val UNCATEGORIZED = "Chưa phân loại"
 
-internal fun vnd(amount: Long) =
-    "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
+internal fun formatAmount(amount: Long): String =
+    NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)
+
+internal fun vnd(amount: Long) = "${formatAmount(amount)} ₫"
 
 internal fun signedVnd(net: Long) = if (net > 0) "+" + vnd(net) else vnd(net)
 
@@ -53,8 +55,12 @@ data class Entry(
     val note: String = "",
     val source: String = "Nhập tay",
     val pending: Boolean = false,
-    val fingerprint: String? = null
-)
+    val fingerprint: String? = null,
+    val allocations: List<Allocation> = emptyList()
+) {
+    fun categoryAmounts(): List<Allocation> = allocations.ifEmpty { listOf(Allocation(category, amount)) }
+    fun hasCategory(name: String): Boolean = if (allocations.isEmpty()) category == name else allocations.any { it.category == name }
+}
 
 data class Period(val from: Instant, val until: Instant) {
     fun includes(timestamp: Long) = timestamp >= from.toEpochMilli() && timestamp < until.toEpochMilli()
@@ -90,7 +96,10 @@ data class Report(val entries: List<Entry>) {
     val income = entries.filter { it.type == Kind.INCOME }.sumOf { it.amount }
     val expense = entries.filter { it.type == Kind.EXPENSE }.sumOf { it.amount }
     val net = income - expense
-    val expensesByCategory = entries.filter { it.type == Kind.EXPENSE }
+    val expensesByCategory by lazy { amountsByCategory(Kind.EXPENSE) }
+    val incomeByCategory by lazy { amountsByCategory(Kind.INCOME) }
+
+    private fun amountsByCategory(kind: Kind) = entries.filter { it.type == kind }.flatMap(Entry::categoryAmounts)
         .groupBy { it.category }
         .mapValues { (_, rows) -> rows.sumOf { it.amount } }
         .toList().sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first })
@@ -118,6 +127,9 @@ private val sensitiveOrIrrelevant = Regex(
 )
 private val transactionMarker = Regex("\\b(?:giao dich|bien dong|gd)\\s*[:：]?\\s*")
 private val qualifiedAmount = Regex("([+−-])\\s*(\\d{1,16}|\\d{1,3}(?:[., ]\\d{3})+)\\s*(?:vnd\\b|₫)")
+private val receiptMarker = Regex("^(?:ban\\s+)?(?:(?:vua|da)\\s+)?nhan(?:\\s+duoc)?(?:\\s+(?:so\\s+)?tien)?\\s*[:：]?\\s*")
+private val receiptAmount = Regex("([+−-]?)\\s*(\\d{1,16}|\\d{1,3}(?:[., ]\\d{3})+)\\s*(?:vnd\\b|₫|d\\b)")
+private val balanceMarker = Regex("\\b(?:so du|sd)\\b")
 private val referencePattern = Regex("\\bma\\s*(?:gd|giao dich)\\s*:\\s*([a-z0-9-]{4,32})\\b", RegexOption.IGNORE_CASE)
 private val accountSuffixPattern = Regex("\\b(?:tk|tai khoan)\\s*[:：]?\\s*[*x•]{2,}(\\d{4})\\b")
 
@@ -148,15 +160,22 @@ fun notificationFingerprint(notice: ParsedTransaction, source: String, event: St
 fun parseTransaction(text: String): ParsedTransaction? {
     val plain = foldVietnamese(text.take(1500))
     if (sensitiveOrIrrelevant.containsMatchIn(plain)) return null
-    val marker = transactionMarker.find(plain) ?: return null
-    val remainder = plain.substring(marker.range.last + 1)
-    val amounts = qualifiedAmount.findAll(remainder).toList()
-    val match = amounts.singleOrNull()?.takeIf { it.range.first == 0 } ?: return null
+    val receipt = receiptMarker.find(plain)
+    val match = if (receipt != null) {
+        val remainder = plain.substring(receipt.range.last + 1)
+        val transaction = remainder.take(balanceMarker.find(remainder)?.range?.first ?: remainder.length)
+        receiptAmount.findAll(transaction).singleOrNull()
+            ?.takeIf { it.range.first == 0 && it.groupValues[1] in setOf("", "+") }
+    } else {
+        val marker = transactionMarker.find(plain) ?: return null
+        val remainder = plain.substring(marker.range.last + 1)
+        qualifiedAmount.findAll(remainder).singleOrNull()?.takeIf { it.range.first == 0 }
+    } ?: return null
     val formattedAmount = match.groupValues[2]
     if (formattedAmount.filterNot(Char::isDigit).toSet().size > 1) return null
     val amount = formattedAmount.filter(Char::isDigit).toLongOrNull()
         ?.takeIf { it in 1..999_999_999_999L } ?: return null
-    val type = if (match.groupValues[1] == "+") Kind.INCOME else Kind.EXPENSE
+    val type = if (receipt != null || match.groupValues[1] == "+") Kind.INCOME else Kind.EXPENSE
     return ParsedTransaction(
         amount, type, referencePattern.find(plain)?.groupValues?.get(1)?.uppercase(),
         accountSuffixPattern.find(plain)?.groupValues?.get(1)

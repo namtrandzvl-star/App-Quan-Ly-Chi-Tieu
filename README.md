@@ -28,3 +28,17 @@ Bộ nhận dạng chỉ xử lý thông báo VND có chiều giao dịch rõ t�
 ## QA
 
 [Dữ liệu tổng hợp](docs/qa/transactions-fixture.json) và [checklist](docs/qa/qa-checklist.md) do Muse chuẩn bị và đã được Codex rà soát. Kiểm thử JVM dùng dữ liệu này để đối chiếu toàn bộ 9 báo cáo mong đợi. Thiết kế và phân công gốc ở [PROMPT-ANDROID.md](PROMPT-ANDROID.md).
+
+## Kiểm thử Android độc lập
+
+Gradle quản lý thiết bị Pixel 6 chạy API 34. Workflow Android QA chạy các ca kiểm thử trên Ubuntu với KVM. Trên máy đã thiết lập Android SDK và bộ tăng tốc, chạy:
+
+    .\gradlew.bat :app:pixelApi34DebugAndroidTest
+
+## Xác minh APK cập nhật
+
+Giữ APK đang dùng làm bản đối chiếu trước khi build. Lệnh dưới đây xác minh chữ ký, application ID và versionCode:
+
+    .\gradlew.bat :app:verifyDebugUpdate '-PpreviousApk=C:/duong-dan/app-cu.apk'
+
+Để cài đè, máy xây dựng cần đúng keystore đã ký APK cũ. Lưu keystore riêng ngoài kho mã nguồn.

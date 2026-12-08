@@ -51,7 +51,7 @@ private val ringColors = listOf(
 )
 
 @Composable
-internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory: (Period, String?) -> Unit) {
+internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory: (Period, Kind, String?) -> Unit) {
     var savedInterval by rememberSaveable { mutableStateOf(Interval.MONTH) }
     val interval = savedInterval.takeIf(REPORT_INTERVALS::contains) ?: Interval.MONTH
     var anchorInput by rememberSaveable { mutableStateOf(today().toString()) }
@@ -66,7 +66,11 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
     var choose by rememberSaveable { mutableStateOf(false) }
     val period = custom ?: interval.period(anchor)
     val report = remember(entries, period) { summarize(entries, period) }
-    val categories = report.expensesByCategory
+    var kind by rememberSaveable { mutableStateOf(Kind.EXPENSE) }
+    val isExpense = kind == Kind.EXPENSE
+    val kindText = kind.label.lowercase()
+    val total = if (isExpense) report.expense else report.income
+    val categories = if (isExpense) report.expensesByCategory else report.incomeByCategory
     val segments = remember(categories) {
         if (categories.size <= 6) {
             categories.map { Segment(it.first, it.second, it.first) }
@@ -75,7 +79,7 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
                 Segment("Nhóm còn lại", categories.drop(5).sumOf { it.second }, null)
         }
     }
-    var active by remember(period) { mutableStateOf<Int?>(null) }
+    var active by remember(period, kind, segments) { mutableStateOf<Int?>(null) }
     val selected = active?.let(segments::getOrNull)
     LazyColumn(contentPadding = screenPadding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle("Thống kê") }
@@ -102,11 +106,24 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                AmountCell("Thu", report.income, Modifier.weight(1f))
-                AmountCell("Chi", report.expense, Modifier.weight(1f))
+                AmountCell("Tổng thu", report.income, Modifier.weight(1f))
+                AmountCell("Tổng chi", report.expense, Modifier.weight(1f))
             }
             Spacer(Modifier.height(7.dp))
             AmountCell("Chênh lệch", report.net, Modifier.fillMaxWidth(), signed = true)
+        }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(Kind.EXPENSE, Kind.INCOME).forEachIndexed { index, choice ->
+                    SegmentedButton(
+                        selected = kind == choice,
+                        onClick = { kind = choice },
+                        shape = SegmentedButtonDefaults.itemShape(index, 2),
+                        icon = { CashFlowIcon(choice, null, Modifier.size(18.dp)) },
+                        label = { Text(choice.label) }
+                    )
+                }
+            }
         }
         item {
             AnimatedContent(
@@ -114,26 +131,26 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
                 transitionSpec = { fadeIn(tween(TAB_ENTER_MS)) togetherWith fadeOut(tween(TAB_EXIT_MS)) },
                 label = "Report chart visibility"
             ) { empty ->
-                if (empty) EmptyCard("Chưa có khoản chi trong kỳ", "Khoản chi đã xác nhận sẽ xuất hiện ở đây.")
+                if (empty) EmptyCard("Chưa có khoản $kindText trong kỳ", "Khoản $kindText đã xác nhận sẽ xuất hiện ở đây.")
                 else
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Chi theo danh mục", style = MaterialTheme.typography.titleLarge)
-                        Ring(segments, report.expense, active) { index ->
+                        Text("${kind.label} theo danh mục", style = MaterialTheme.typography.titleLarge)
+                        Ring(segments, total, kindText, active) { index ->
                             active = index
-                            segments.getOrNull(index)?.category?.let { showCategory(period, it) }
+                            segments.getOrNull(index)?.category?.let { showCategory(period, kind, it) }
                         }
                         segments.forEachIndexed { index, segment ->
                             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                                 active = index
-                                segment.category?.let { showCategory(period, it) }
+                                segment.category?.let { showCategory(period, kind, it) }
                             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Surface(Modifier.size(12.dp), shape = CircleShape, color = ringColors[index]) {}
                                 Text(segment.label, Modifier.weight(1f))
-                                Text("${vnd(segment.amount)} · ${(100.0 * segment.amount / report.expense).roundToInt()}%")
+                                Text("${vnd(segment.amount)} · ${(100.0 * segment.amount / total).roundToInt()}%")
                             }
                         }
-                        if (categories.size > 6) TextButton(onClick = { showCategory(period, null) }) { Text("Xem tất cả khoản chi") }
+                        if (categories.size > 6) TextButton(onClick = { showCategory(period, kind, null) }) { Text("Xem tất cả khoản $kindText") }
                         selected?.let { Text(it.label + " · " + vnd(it.amount), style = MaterialTheme.typography.labelLarge) }
                     }
                 }
@@ -144,14 +161,15 @@ internal fun Reports(entries: List<Entry>, padding: PaddingValues, showCategory:
 }
 
 @Composable
-private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (Int) -> Unit) {
+private fun Ring(segments: List<Segment>, total: Long, kind: String, selected: Int?, onTap: (Int) -> Unit) {
+    val currentOnTap by rememberUpdatedState(onTap)
     val strokeWidth = 24.dp
     val targetSweeps = remember(segments, total) {
         List(ringColors.size) { index -> segments.getOrNull(index)?.let { 360f * it.amount / total } ?: 0f }
     }
     val chartState = remember { MutableTransitionState(List(ringColors.size) { 0f }) }
     chartState.targetState = targetSweeps
-    val transition = rememberTransition(chartState, label = "expense proportions")
+    val transition = rememberTransition(chartState, label = "category proportions")
     val sweeps = List(ringColors.size) { index ->
         transition.animateFloat(
             transitionSpec = { tween(CHART_MS, easing = SettleEasing) }, label = "slice $index"
@@ -160,7 +178,7 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val diameter = min(maxWidth, 210.dp)
         Box(Modifier.size(diameter).align(Alignment.Center).semantics {
-            contentDescription = "Biểu đồ chi theo danh mục, tổng ${vnd(total)}. Có chú giải bên dưới."
+            contentDescription = "Biểu đồ $kind theo danh mục, tổng ${vnd(total)}. Có chú giải bên dưới."
         }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().pointerInput(segments, total) {
                 detectTapGestures { point ->
@@ -174,7 +192,7 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
                         end += angle.value
                         degrees < end
                     }
-                    if (index in segments.indices) onTap(index)
+                    if (index in segments.indices) currentOnTap(index)
                 }
             }) {
                 val width = strokeWidth.toPx()
@@ -190,7 +208,7 @@ private fun Ring(segments: List<Segment>, total: Long, selected: Int?, onTap: (I
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(selected?.let(segments::getOrNull)?.label ?: "Tổng chi", style = MaterialTheme.typography.labelMedium)
+                Text(selected?.let(segments::getOrNull)?.label ?: "Tổng $kind", style = MaterialTheme.typography.labelMedium)
                 MotionText(vnd(selected?.let(segments::getOrNull)?.amount ?: total), style = MaterialTheme.typography.titleMedium)
             }
         }

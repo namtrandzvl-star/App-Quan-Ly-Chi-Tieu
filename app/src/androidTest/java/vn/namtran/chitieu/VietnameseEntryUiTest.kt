@@ -9,12 +9,40 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class VietnameseEntryUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun copyingAnImportedEntryCreatesANewManualEntry() {
+        val app = compose.activity.application as ExpenseApplication
+        val original = Entry(newEntryId(), 54_321, Kind.EXPENSE, System.currentTimeMillis(),
+            "Đi lại", note = "Giao dịch mẫu để sao chép", source = "Sao kê CSV", fingerprint = newEntryId())
+        runBlocking { app.store.addEntry(original) }
+        try {
+            compose.onNodeWithText(original.note).performClick()
+            compose.onNodeWithText("Sao chép giao dịch").performScrollTo().performClick()
+            compose.onNodeWithText("Thêm giao dịch").assertExists()
+            compose.onAllNodes(hasSetTextAction())[0].assertTextContains("54321")
+            compose.onNodeWithText("Lưu").performClick()
+            compose.waitUntil(5_000) {
+                runBlocking { app.store.currentEntries().count { it.note == original.note } } == 2
+            }
+            val copy = runBlocking { app.store.currentEntries().single { it.note == original.note && it.id != original.id } }
+            assertEquals(original.amount, copy.amount)
+            assertEquals(original.category, copy.category)
+            assertEquals("Nhập tay", copy.source)
+            assertNull(copy.fingerprint)
+        } finally {
+            runBlocking { app.store.currentEntries().filter { it.note == original.note }.forEach { app.store.delete(it.id) } }
+        }
+    }
 
     @Test
     fun editorAndSearchAcceptVietnameseEdits() {

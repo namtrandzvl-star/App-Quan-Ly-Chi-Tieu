@@ -109,6 +109,7 @@ class DomainTest {
         assertEquals(1_200_000L, daily.income)
         assertEquals(475_000L, daily.expense)
         assertEquals(725_000L, daily.net)
+        assertEquals(listOf("Thu nhập" to 1_200_000L), daily.incomeByCategory)
         assertEquals(listOf("Ăn uống" to 350_000L, "Đi lại" to 125_000L), daily.expensesByCategory)
 
         val previous = summarize(entries, Interval.DAY.period(previousDay))
@@ -154,6 +155,20 @@ class DomainTest {
         assertEquals(75_000L, parseTransaction("Biến động", "+75.000 VND")?.amount)
         assertNull(parseTransaction("OTP", "Giao dịch: -75.000 VND"))
         assertNull(parseTransaction("Giao dịch: -75.000 VND", "Giao dịch: +80.000 VND"))
+    }
+
+
+    @Test fun acceptsExplicitReceiptsAndRejectsAmbiguousAmounts() {
+        assertEquals(ParsedTransaction(32_101, Kind.INCOME, null, null),
+            parseTransaction("Biến động số dư", "Bạn vừa nhận được 32.101 VND. Số dư: 150.000 VND"))
+        assertEquals(Kind.INCOME, parseTransaction("Nhận tiền", "150.000 đ")?.type)
+        assertEquals(Kind.INCOME, parseTransaction("Bạn đã nhận 75.000 ₫")?.type)
+        assertNull(parseTransaction("Bạn vừa nhận +32.101 VND và -20.000 VND"))
+        assertNull(parseTransaction("Bạn vừa nhận 32.101 VND và 25.000 VND"))
+        assertNull(parseTransaction("Bạn vừa nhận -32.101 VND"))
+        assertNull(parseTransaction("Bạn vừa nhận 32.101 VND. Mã xác thực: 123456"))
+        assertNull(parseTransaction("Nhận tiền", "Số dư: 150.000 VND"))
+        assertNull(parseTransaction("Ưu đãi: Bạn vừa nhận 32.101 VND"))
     }
 
     @Test fun sameEventOrBankReferenceDeduplicatesWithoutMergingUnrelatedPayments() {
