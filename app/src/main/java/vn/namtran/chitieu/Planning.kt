@@ -26,11 +26,18 @@ internal fun validAllocations(amount: Long, kind: Kind, parts: List<Allocation>)
             parts.sumOf { it.amount } == amount
     )
 
-internal fun ruleCategory(text: String, rules: List<CategoryRule>): String? {
-    val folded = foldVietnamese(text)
-    return rules.asSequence()
+internal fun ruleCategory(text: String, rules: List<CategoryRule>): String? =
+    CategoryRuleMatcher(rules).match(text)
+
+internal class CategoryRuleMatcher(rules: List<CategoryRule>) {
+    private val ordered = rules
         .map { foldVietnamese(it.keyword.trim()) to it.category }
-        .filter { (keyword, _) -> keyword.isNotBlank() && keyword in folded }
+        .filter { it.first.isNotBlank() }
         .sortedWith(compareByDescending<Pair<String, String>> { it.first.length }.thenBy { it.first })
-        .firstOrNull()?.second
+
+    fun match(text: String): String? {
+        if (ordered.isEmpty()) return null
+        val folded = foldVietnamese(text)
+        return ordered.firstOrNull { (keyword, _) -> keyword in folded }?.second
+    }
 }

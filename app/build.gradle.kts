@@ -10,13 +10,14 @@ android {
     namespace = "vn.namtran.chitieu"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "vn.namtran.chitieu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 5
+        versionName = "0.1.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -107,4 +108,107 @@ tasks.register("verifyDebugUpdate") {
         check(certificates(current) == certificates(previous)) { "APK signing certificates differ." }
         logger.lifecycle("Verified update for $currentId ($previousVersion → $currentVersion).")
     }
+}
+
+val rustCore = rootProject.layout.projectDirectory.dir("statement-core")
+val cargoHome = providers.environmentVariable("CARGO_HOME")
+    .orElse(providers.systemProperty("user.home").map { "$it/.cargo" })
+val hostOs = providers.systemProperty("os.name").get()
+val windowsHost = hostOs.startsWith("Windows")
+val macHost = hostOs.startsWith("Mac")
+val cargoExecutable = cargoHome.map { home ->
+    val executable = if (windowsHost) "cargo.exe" else "cargo"
+    file("$home/bin/$executable").takeIf { it.isFile }?.path ?: executable
+}
+val nativeLibraryName = when {
+    windowsHost -> "statement_core.dll"
+    macHost -> "libstatement_core.dylib"
+    else -> "libstatement_core.so"
+}
+val hostTargetDir = layout.buildDirectory.dir("cargo/host")
+val hostLibrary = hostTargetDir.map { it.file("release/$nativeLibraryName") }
+val buildHostRust = tasks.register<Exec>("buildHostRust") {
+    workingDir(rustCore)
+    inputs.files(rustCore.file("Cargo.toml"), rustCore.file("Cargo.lock"))
+    inputs.dir(rustCore.dir("src"))
+    outputs.file(hostLibrary)
+    doFirst {
+        commandLine(cargoExecutable.get(), "build", "--locked", "--release",
+            "--target-dir", hostTargetDir.get().asFile.absolutePath)
+    }
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(buildHostRust)
+    inputs.file(hostLibrary)
+    systemProperty("statement.core.library", hostLibrary.get().asFile.absolutePath)
+}
+
+val generatedJni = layout.buildDirectory.dir("generated/statementCore/jni")
+val androidTargetDir = layout.buildDirectory.dir("cargo/android")
+val sdkDirectory = androidComponents.sdkComponents.sdkDirectory
+val ndkRelease = android.ndkVersion
+val minimumSdk = android.defaultConfig.minSdk
+val ndkHost = when {
+    windowsHost -> "windows-x86_64"
+    macHost -> "darwin-x86_64"
+    else -> "linux-x86_64"
+}
+val androidTargets = listOf(
+    Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android"),
+    Triple("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi"),
+    Triple("x86", "i686-linux-android", "i686-linux-android"),
+    Triple("x86_64", "x86_64-linux-android", "x86_64-linux-android")
+)
+val androidRustTasks = androidTargets.map { (abi, target, clangTarget) ->
+    val packagedLibrary = generatedJni.map { it.file("$abi/libstatement_core.so") }
+    tasks.register<Exec>("buildRust_" + abi.replace('-', '_')) {
+        workingDir(rustCore)
+        inputs.files(rustCore.file("Cargo.toml"), rustCore.file("Cargo.lock"))
+        inputs.dir(rustCore.dir("src"))
+        inputs.property("ndkVersion", ndkRelease.orEmpty())
+        inputs.property("minSdk", minimumSdk ?: 26)
+        outputs.file(packagedLibrary)
+        doFirst {
+            val ndk = sdkDirectory.get().asFile.resolve("ndk/$ndkRelease")
+            val clang = ndk.resolve("toolchains/llvm/prebuilt/$ndkHost/bin/" +
+                if (windowsHost) "clang.exe" else "clang")
+            check(clang.isFile) { "Install Android NDK $ndkRelease at $ndk." }
+            val cargoEnv = "CARGO_TARGET_" + target.uppercase().replace('-', '_')
+            environment(cargoEnv + "_LINKER", clang.absolutePath)
+            environment(cargoEnv + "_RUSTFLAGS", "-C link-arg=--target=$clangTarget$minimumSdk")
+            commandLine(cargoExecutable.get(), "build", "--locked", "--release", "--target", target,
+                "--target-dir", androidTargetDir.get().asFile.absolutePath)
+        }
+        doLast {
+            androidTargetDir.get().file("$target/release/libstatement_core.so").asFile
+                .copyTo(packagedLibrary.get().asFile, overwrite = true)
+        }
+    }
+}
+abstract class StageStatementJni : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val libraries: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val destination: DirectoryProperty
+
+    @get:javax.inject.Inject
+    abstract val fileSystem: org.gradle.api.file.FileSystemOperations
+
+    @TaskAction
+    fun stage() {
+        fileSystem.sync {
+            from(libraries)
+            into(destination)
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val stageRust = tasks.register<StageStatementJni>("stageStatementJni_" + variant.name) {
+        libraries.set(generatedJni)
+        dependsOn(androidRustTasks)
+    }
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(stageRust, StageStatementJni::destination)
 }

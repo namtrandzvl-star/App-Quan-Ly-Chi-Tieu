@@ -7,7 +7,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
-import java.security.MessageDigest
 
 internal data class ExpenseBackup(
     val entries: List<Entry>, val labels: List<LabelRow>, val assets: OpeningAssets?,
@@ -50,12 +49,12 @@ internal fun JSONArray.decodeAllocations(): List<Allocation> {
 
 internal fun decodeBackup(text: String): ExpenseBackup {
     val root = JSONObject(text.removePrefix("\uFEFF"))
-    val version = root.getInt("version")
+    val version = root.get("version").toString().toInt()
     require(root.getString("format") == "quan-ly-chi-tieu" && version in 1..2)
     val entries = root.objects("entries") {
         val tags = getJSONArray("tags")
         Entry(getString("id").also { require(it.isNotBlank()) }, amount("amount"), Kind.valueOf(getString("type")),
-            getLong("at").also { require(Instant.ofEpochMilli(it).atZone(VIETNAM).year in 1..9999) },
+            get("at").toString().toLong().also { require(Instant.ofEpochMilli(it).atZone(VIETNAM).year in 1..9999) },
             getString("category"), List(tags.length()) { tags.getString(it) }, getString("note"),
             getString("source"), getBoolean("pending"), if (isNull("fingerprint")) null else getString("fingerprint"),
             if (version >= 2) getJSONArray("allocations").decodeAllocations() else emptyList()
@@ -64,9 +63,10 @@ internal fun decodeBackup(text: String): ExpenseBackup {
     val labels = root.objects("labels") {
         LabelRow(getString("group").also { require(it == "category" || it == "tag") }, getString("name").also { require(it.isNotBlank()) })
     }
-    val assets = root.optJSONObject("assets")?.let {
+    val assets = if (root.isNull("assets")) null else root.getJSONObject("assets").let {
         OpeningAssets(bank = it.amount("bank", 0), cash = it.amount("cash", 0))
     }
+    require(labels.distinct().size == labels.size)
     val budgets = root.objects("budgets") { Budget(getString("category"), amount("amount")) }
     val bills = root.objects("bills") {
         val date = LocalDate.parse(getString("date")).also { require(it.year in 2000..2199) }
@@ -119,69 +119,64 @@ internal data class StatementLine(val entry: Entry, val duplicate: Boolean, val 
 internal data class StatementReview(val lines: List<StatementLine>, val skipped: Int)
 
 internal fun inspectStatement(text: String, existing: List<Entry>, rules: List<CategoryRule> = emptyList()): StatementReview {
-    val content = text.removePrefix("\uFEFF")
-    // Pick the separator that produces the widest header, ignoring quoted delimiters.
-    val separator = listOf(',', ';', '\t').maxBy { csvRows(content.lineSequence().firstOrNull().orEmpty(), it).firstOrNull()?.size ?: 0 }
-    val rows = csvRows(content, separator)
-    val header = rows.firstOrNull()?.map { foldVietnamese(it.trim()).replace('_', ' ') }.orEmpty()
-    fun column(vararg names: String) = header.indexOfFirst { it in names }
-    val date = column("date", "datetime", "ngay", "ngay giao dich", "ngay gd", "ngay hach toan", "thoi gian")
-    val type = column("type", "loai", "loai giao dich")
-    val amount = column("amount", "so tien", "so tien giao dich", "gia tri")
-    val debit = column("debit", "chi", "ghi no", "phat sinh no", "ps no", "so tien ghi no")
-    val credit = column("credit", "thu", "ghi co", "phat sinh co", "ps co", "so tien ghi co")
-    val note = column("note", "description", "noi dung", "noi dung giao dich", "dien giai", "ghi chu")
-    val category = column("category", "danh muc")
-    val allocations = column("allocations")
-    require(date >= 0 && (amount >= 0 || debit >= 0 || credit >= 0))
-    val byDay = existing.groupBy { Triple(it.date(), it.type, it.amount) }
-    val fingerprints = existing.mapNotNullTo(hashSetOf()) { it.fingerprint }
-    val occurrences = mutableMapOf<String, Int>()
-    var skipped = 0
-    val lines = rows.drop(1).mapNotNull { row ->
-        fun field(index: Int) = row.getOrNull(index).orEmpty().trim()
-        val time = statementTime(field(date))
-        val signedText = field(amount)
-        val typeText = foldVietnamese(field(type))
-        val outgoing = statementAmount(field(debit))?.takeIf { it > 0 }
-        val incoming = statementAmount(field(credit))?.takeIf { it > 0 }
-        val direction = when {
-            outgoing != null && incoming != null -> null
-            outgoing != null -> Kind.EXPENSE
-            incoming != null -> Kind.INCOME
-            typeText in listOf("expense", "chi", "debit", "no") -> Kind.EXPENSE
-            typeText in listOf("income", "thu", "credit", "co") -> Kind.INCOME
-            typeText.isNotEmpty() -> null
-            signedText.startsWith('-') || signedText.startsWith('−') -> Kind.EXPENSE
-            signedText.startsWith('+') -> Kind.INCOME
-            else -> null
+    val entries = mutableListOf<Entry>()
+    val candidates = JSONArray()
+    val dates = hashSetOf<LocalDate>()
+    val matcher = CategoryRuleMatcher(rules)
+    val skipped = StatementCore.read(text).use { records ->
+        var skippedRows = records.readInt()
+        repeat(records.readInt()) {
+            val kind = when (records.readUnsignedByte()) {
+                0 -> Kind.EXPENSE
+                1 -> Kind.INCOME
+                else -> error("Invalid statement direction")
+            }
+            val amount = records.readLong()
+            val time = statementTime(records.readStatementText())
+            val originalMemo = records.readStatementText()
+            val category = records.readStatementText()
+            val allocations = records.readStatementText()
+            val day = time?.let { Instant.ofEpochMilli(it).atZone(VIETNAM).toLocalDate() }
+            val parts = runCatching {
+                allocations.takeIf(String::isNotEmpty)
+                    ?.let { JSONArray(it).decodeAllocations() }.orEmpty()
+            }.getOrNull()
+            if (time == null || day == null || day.year !in 1..9999 ||
+                parts == null || !validAllocations(amount, kind, parts)) {
+                skippedRows++
+                return@repeat
+            }
+
+            val memo = limitVietnameseText(originalMemo, 140)
+            dates.add(day)
+            candidates.put(JSONArray().put(time).put(day.toEpochDay()).put(kind.name).put(amount).put(foldVietnamese(memo)))
+            entries.add(Entry("", amount, kind, time,
+                category.takeUnless { it.isBlank() || it == UNCATEGORIZED }
+                    ?: matcher.match(originalMemo) ?: suggestedCategory(memo, kind), note = memo,
+                source = "Sao kê CSV", pending = true, allocations = parts))
         }
-        val value = outgoing ?: incoming ?: statementAmount(signedText)
-        if (time == null || value == null || value !in 1..MAX_TRACKED_AMOUNT || direction == null) {
-            skipped++
-            return@mapNotNull null
+        skippedRows
+    }
+
+    if (entries.isEmpty()) return StatementReview(emptyList(), skipped)
+    val existingKeys = JSONArray()
+    val imported = JSONArray()
+    for (entry in existing) {
+        val day = entry.date()
+        if (day in dates) {
+            existingKeys.put(JSONArray().put(day.toEpochDay()).put(entry.type.name).put(entry.amount))
         }
-        val parts = runCatching {
-            field(allocations).takeIf(String::isNotEmpty)?.let { JSONArray(it).decodeAllocations() }.orEmpty()
-        }.getOrNull()
-        if (parts == null || !validAllocations(value, direction, parts)) {
-            skipped++
-            return@mapNotNull null
-        }
-        val originalMemo = field(note)
-        val memo = limitVietnameseText(originalMemo, 140)
-        val day = Instant.ofEpochMilli(time).atZone(VIETNAM).toLocalDate()
-        val identity = listOf(time, direction, value, foldVietnamese(memo)).joinToString("|")
-        val ordinal = (occurrences[identity] ?: 0) + 1
-        occurrences[identity] = ordinal
-        val hash = MessageDigest.getInstance("SHA-256").digest("$identity|$ordinal".toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        val fingerprint = "csv:$hash"
-        val entry = Entry("csv:$hash", value, direction, time,
-            field(category).takeUnless { it.isBlank() || it == UNCATEGORIZED }
-                ?: ruleCategory(originalMemo, rules) ?: suggestedCategory(memo, direction), note = memo,
-            source = "Sao kê CSV", pending = true, fingerprint = fingerprint, allocations = parts)
-        StatementLine(entry, byDay.containsKey(Triple(day, direction, value)), fingerprint in fingerprints)
+        // A previously imported transaction can keep its fingerprint after a date edit.
+        entry.fingerprint?.takeIf { it.startsWith("csv:") }?.let { imported.put(it) }
+    }
+    val batch = JSONObject().put("existing_keys", existingKeys).put("imported", imported).put("rows", candidates)
+    val matches = JSONArray(StatementCore.reconcile(batch.toString().encodeToByteArray()).decodeToString())
+    check(matches.length() == entries.size)
+    val lines = entries.mapIndexed { index, entry ->
+        val match = matches.getJSONObject(index)
+        val fingerprint = match.getString("fingerprint")
+        StatementLine(entry.copy(id = fingerprint, fingerprint = fingerprint),
+            match.getBoolean("duplicate"), match.getBoolean("imported"))
     }
     return StatementReview(lines, skipped)
 }
@@ -206,49 +201,4 @@ private fun statementTime(value: String): Long? {
         }
     }
     return null
-}
-
-private fun statementAmount(raw: String): Long? {
-    val amount = raw.trim().removePrefix("+").removePrefix("-").removePrefix("−").trim()
-    val value = if (amount.endsWith(".00") || amount.endsWith(",00")) amount.dropLast(3) else amount
-    if (value.matches(Regex("[0-9]+"))) return value.toLongOrNull()
-    for (separator in listOf('.', ',', ' ')) {
-        val groups = value.split(separator)
-        if (groups.size > 1 && groups.first().length in 1..3 &&
-            groups.drop(1).all { it.length == 3 } && groups.all { group -> group.all { it in '0'..'9' } }) {
-            return groups.joinToString("").toLongOrNull()
-        }
-    }
-    return null
-}
-
-private fun csvRows(text: String, separator: Char): List<List<String>> {
-    val rows = mutableListOf<List<String>>()
-    val fields = mutableListOf<String>()
-    val cell = StringBuilder()
-    var quoted = false
-    var index = 0
-    fun field() { fields.add(cell.toString()); cell.clear() }
-    fun row() {
-        field()
-        if (fields.any { it.isNotBlank() }) rows.add(fields.toList())
-        fields.clear()
-    }
-    while (index < text.length) {
-        val char = text[index++]
-        when {
-            char == '"' && quoted && text.getOrNull(index) == '"' -> { cell.append('"'); index++ }
-            char == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
-            quoted -> cell.append(char)
-            char == separator -> field()
-            char == '\r' || char == '\n' -> {
-                if (char == '\r' && text.getOrNull(index) == '\n') index++
-                row()
-            }
-            else -> cell.append(char)
-        }
-    }
-    require(!quoted)
-    if (fields.isNotEmpty() || cell.isNotEmpty()) row()
-    return rows
 }

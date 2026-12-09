@@ -23,7 +23,7 @@ import java.io.ByteArrayOutputStream
 
 @Composable
 internal fun DataFilesPanel(
-    app: ExpenseApplication, statements: Boolean, close: () -> Unit, feedback: (String) -> Unit
+    app: ExpenseApplication, statements: Boolean, close: () -> Unit
 ) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
@@ -85,7 +85,6 @@ internal fun DataFilesPanel(
                     val count = app.store.importEntries(entries)
                     statement = null
                     status = "Đã đưa $count giao dịch vào Cần xem lại"
-                    feedback(requireNotNull(status))
                 }
             }
         )
@@ -108,7 +107,6 @@ internal fun DataFilesPanel(
                         BillReminders.updateAsync(app)
                         backup = null
                         status = "Đã khôi phục bản sao lưu"
-                        feedback(requireNotNull(status))
                     }
                 }) { Text("Khôi phục và thay thế") }
             },
@@ -177,6 +175,10 @@ private fun StatementPreview(
                                 Text(entry.note.ifBlank { entry.type.label })
                                 Text(entry.date().format(displayDate) + " · " + entry.type.label,
                                     style = MaterialTheme.typography.bodySmall)
+                                val categories = entry.categoryAmounts().map(Allocation::category).distinct()
+                                Text(categories.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (line.duplicate || line.imported) {
                                     Text(if (line.imported) "Đã nhập" else "Có thể trùng",
                                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)

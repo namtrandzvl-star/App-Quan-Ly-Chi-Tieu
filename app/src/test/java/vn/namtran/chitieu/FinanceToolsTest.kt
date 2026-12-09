@@ -47,6 +47,48 @@ class FinanceToolsTest {
         assertTrue(retry.lines.all { it.imported })
     }
 
+    @Test fun csvRejectsConflictingDirectionsAndMalformedDebitColumns() {
+        val csv = """
+
+            Date,Type,Amount,Debit,Credit
+            2026-12-04,Chi,+50000,,
+            2026-12-04,Thu,,75000,
+            2026-12-04,Thu,,bad,125000
+            2026-12-04,Chi,-34500,,
+            2026-12-04,Chi,20000,,
+        """.trimIndent()
+        val result = inspectStatement(csv, emptyList())
+        assertEquals(3, result.skipped)
+        assertEquals(listOf(34_500L, 20_000L), result.lines.map { it.entry.amount })
+    }
+
+
+    @Test fun csvKeepsExistingFingerprintsAndQuotedUnicodeFields() {
+        val csv = "\uFEFFNgày GD;Ghi nợ;Diễn giải\r\n04/12/2026;75.000;\"Đi lại; bến xe\"\r\n" +
+            "04/12/2026;26.000;\"Cà phê ☕ \"\"đá\"\"\r\n🧾\u0000" + "\\" + "\"\r\n"
+        val previousFingerprint = "csv:16d508e0a11e978d05a6b30cf11fa1de6122f321f5b3644afc177b34a4aa31bb"
+        val existing = Entry(previousFingerprint, 75_000, Kind.EXPENSE, at, fingerprint = previousFingerprint)
+        val result = inspectStatement(csv, listOf(existing))
+        assertEquals(0, result.skipped)
+        assertEquals(previousFingerprint, result.lines.first().entry.fingerprint)
+        assertTrue(result.lines.first().duplicate)
+        assertTrue(result.lines.first().imported)
+        assertEquals("Cà phê ☕ \"đá\"\r\n🧾\u0000\\", result.lines.last().entry.note)
+    }
+
+    @Test fun csvRejectsUnclosedQuotes() {
+        assertThrows(IllegalArgumentException::class.java) {
+            inspectStatement("Date,Amount,Note\n2026-12-04,+20000,\"bad", emptyList())
+        }
+    }
+
+    @Test fun backupRejectsMalformedAssetsInsteadOfDroppingOpeningBalances() {
+        val valid = ExpenseBackup(emptyList(), emptyList(), OpeningAssets(bank = 9, cash = 2),
+            emptyList(), emptyList())
+        val damaged = org.json.JSONObject(valid.encode()).put("assets", "invalid")
+        assertThrows(org.json.JSONException::class.java) { decodeBackup(damaged.toString()) }
+    }
+
     @Test fun backupRoundTripsFinancialDataAndCsvExportsSafely() {
         val entries = listOf(Entry("a", 200, Kind.TRANSFER, at), Entry("b", 500, Kind.INCOME, at, note = "=1+1", pending = true))
         val backup = ExpenseBackup(entries, listOf(LabelRow("tag", "Cố định")), OpeningAssets(bank = 5, cash = 7),

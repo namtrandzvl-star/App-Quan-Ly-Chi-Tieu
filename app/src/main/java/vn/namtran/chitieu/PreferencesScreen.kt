@@ -134,7 +134,7 @@ internal fun PreferencesScreen(
         "goals" -> GoalsPanel(goals, closeTool,
             save = { scope.launch { app.store.saveGoal(it); feedback("Đã lưu mục tiêu") } },
             delete = { scope.launch { app.store.deleteGoal(it); feedback("Đã xóa mục tiêu") } })
-        "statements", "backup" -> DataFilesPanel(app, financialTool == "statements", closeTool, feedback)
+        "statements", "backup" -> DataFilesPanel(app, financialTool == "statements", closeTool)
     }
 
     val group = newLabel

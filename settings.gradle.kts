@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "QuanLyChiTieu"
 include(":app")
+include(":rust-app")

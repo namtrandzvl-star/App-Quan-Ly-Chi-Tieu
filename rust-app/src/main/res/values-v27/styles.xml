@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Expense.SystemBars" parent="Theme.Expense.Base">
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.Expense" parent="Theme.Expense.SystemBars" />
+</resources>
