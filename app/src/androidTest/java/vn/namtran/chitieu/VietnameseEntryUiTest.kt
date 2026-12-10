@@ -2,7 +2,9 @@ package vn.namtran.chitieu
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -26,10 +28,16 @@ class VietnameseEntryUiTest {
             "Đi lại", note = "Giao dịch mẫu để sao chép", source = "Sao kê CSV", fingerprint = newEntryId())
         runBlocking { app.store.addEntry(original) }
         try {
-            compose.onNodeWithText(original.note).performClick()
+            compose.onNodeWithContentDescription("Giao dịch").performClick()
+            val search = compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)[0]
+            search.performTextReplacement(original.note)
+            val entryRow = hasText(original.note) and hasClickAction() and !hasSetTextAction()
+            compose.waitUntil(10_000) { compose.onAllNodes(entryRow).fetchSemanticsNodes().size == 1 }
+            compose.onNode(entryRow).performClick()
             compose.onNodeWithText("Sao chép giao dịch").performScrollTo().performClick()
             compose.onNodeWithText("Thêm giao dịch").assertExists()
-            compose.onAllNodes(hasSetTextAction())[0].assertTextContains("54321")
+            compose.onNode(hasSetTextAction() and hasText("Số tiền (₫)"))
+                .assertTextContains(original.amount.toString(), substring = false)
             compose.onNodeWithText("Lưu").performClick()
             compose.waitUntil(5_000) {
                 runBlocking { app.store.currentEntries().count { it.note == original.note } } == 2
