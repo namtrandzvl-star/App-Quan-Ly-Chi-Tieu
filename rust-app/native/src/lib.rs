@@ -43,6 +43,35 @@ mod tests {
         assert!(super::finance::bank_entry("com.mbmobile","b",1,"OTP giao dịch",&["Giao dịch +250.000 VND"],&snapshot).is_none());
     }
     #[test]
+    fn imports_income_without_confusing_it_with_the_available_balance() {
+        use serde_json::json;
+        let snapshot = json!({});
+        for body in [
+            "Biến động số dư: +27.861 VND. Số dư hiện tại: +900.000 VND.",
+            "Tiền vào: 27.861 đ. Số dư hiện tại: +900.000 đ.",
+            "Ghi có: 27.861 VND.",
+        ] {
+            let entry = super::finance::bank_entry(
+                "com.VCB", "receipt", 2, "Thông báo tài khoản", &[body], &snapshot,
+            )
+            .unwrap_or_else(|| panic!("transaction was skipped: {body}"));
+            assert_eq!(entry["type"], "INCOME");
+            assert_eq!(entry["amount"], 27_861);
+        }
+        for body in [
+            "Biến động số dư: +27.861 VND. Giao dịch +50.000 VND. Số dư: +900.000 VND.",
+            "Biến động số dư: Số dư hiện tại: +900.000 VND.",
+            "Tiền vào: -27.861 VND.",
+            "Ghi có: 27.861 VND. Đang xử lý.",
+        ] {
+            assert!(super::finance::bank_entry(
+                "com.VCB", "ignored", 2, "Thông báo tài khoản", &[body], &snapshot,
+            )
+            .is_none(), "unexpected transaction: {body}");
+        }
+    }
+
+    #[test]
     fn budget_alerts_follow_confirmed_split_expenses_and_month() {
         use serde_json::json;
         let now = super::finance::at("2026-12-09").unwrap();

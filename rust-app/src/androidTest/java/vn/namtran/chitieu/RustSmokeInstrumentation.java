@@ -81,7 +81,9 @@ public final class RustSmokeInstrumentation extends Instrumentation {
         String otpFingerprint = fingerprint(context, otpReference);
         var cancel = bridge.getMethod("cancelNotification", int.class);
         try {
-            post(bridge, 92181, "Giao dịch +27.861 VND", "TK **7788. Mã GD: " + liveReference);
+            post(bridge, 92181, "Thông báo tài khoản",
+                    "Biến động số dư: +27.861 VND. Số dư hiện tại: +900.000 VND. TK **7788. Mã GD: "
+                            + liveReference);
             awaitPending(context, liveFingerprint, 27_861);
 
             var active = listener.getDeclaredField("active");
@@ -89,7 +91,7 @@ public final class RustSmokeInstrumentation extends Instrumentation {
             runOnMainSync(((NotificationListenerService) active.get(null))::requestUnbind);
             awaitConnection(connected, false);
             post(bridge, 92182, "Thông báo tài khoản",
-                    "Biến động số dư: +28.543 đ. TK **7788. Mã GD: " + recoveredReference);
+                    "Tiền vào: 28.543 đ. Số dư hiện tại: +900.000 đ. TK **7788. Mã GD: " + recoveredReference);
             if (entryCount(context, recoveredFingerprint) != 0) {
                 throw new IllegalStateException("Unexpected import while the listener was disconnected");
             }

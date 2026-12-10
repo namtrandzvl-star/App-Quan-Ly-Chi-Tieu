@@ -265,7 +265,7 @@ static QUALIFIED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"([+−-])\s*(\d{1,16}|\d{1,3}(?:[., ]\d{3})+)\s*(?:vnd\b|₫|d\b)").unwrap()
 });
 static RECEIPT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:ban\s+)?(?:(?:vua|da)\s+)?nhan(?:\s+duoc)?(?:\s+(?:so\s+)?tien)?\s*[:：]?\s*")
+    Regex::new(r"^(?:(?:ban\s+)?(?:(?:vua|da)\s+)?nhan(?:\s+duoc)?(?:\s+(?:so\s+)?tien)?|tien vao|ghi co)\b\s*[:：]?\s*")
         .unwrap()
 });
 static RECEIPT_AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
@@ -284,16 +284,16 @@ fn notice(text: &str) -> Option<(&'static str, i64)> {
         return None;
     }
     let receipt = RECEIPT.find(&plain);
-    let (amount_pattern, remainder) = if let Some(marker) = receipt {
-        let rest = &plain[marker.end()..];
-        (
-            &*RECEIPT_AMOUNT,
-            BALANCE.find(rest).map_or(rest, |b| &rest[..b.start()]),
-        )
-    } else {
-        (&*QUALIFIED, &plain[TRANSACTION.find(&plain)?.end()..])
+    let (amount_pattern, marker) = match receipt {
+        Some(marker) => (&*RECEIPT_AMOUNT, marker),
+        None => (&*QUALIFIED, TRANSACTION.find(&plain)?),
     };
-    let mut amounts = amount_pattern.captures_iter(remainder);
+    let remainder = &plain[marker.end()..];
+    // Account balances can also contain a signed amount.
+    let transaction = BALANCE
+        .find(remainder)
+        .map_or(remainder, |balance| &remainder[..balance.start()]);
+    let mut amounts = amount_pattern.captures_iter(transaction);
     let value = amounts.next()?;
     if value.get(0)?.start() != 0 || amounts.next().is_some() {
         return None;
