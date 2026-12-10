@@ -6,3 +6,7 @@
 /.kotlin/
 /statement-core/target/
 /rust-app/native/target/
+
+# Local MuMu emulator configuration
+/configs/customer_config.json
+/configs/vm_config.json

@@ -976,7 +976,6 @@ dependencies = [
  "jni 0.21.1",
  "regex",
  "rusqlite",
- "serde",
  "serde_json",
  "sha2",
  "slint",
