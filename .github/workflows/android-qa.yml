@@ -21,7 +21,7 @@ jobs:
       - name: Set up Rust and Android NDK
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          sdkmanager "ndk;28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
       - name: Run Rust tests
         run: cargo test --locked --manifest-path statement-core/Cargo.toml
       - name: Enable KVM on the runner
@@ -44,7 +44,7 @@ jobs:
       - name: Set up Rust targets and Android NDK
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
-          sdkmanager "ndk;30.0.16248370"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
       - name: Run Rust tests and assemble preview
         run: |
           cargo test --locked --no-default-features --manifest-path rust-app/native/Cargo.toml
