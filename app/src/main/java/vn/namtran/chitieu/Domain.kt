@@ -93,16 +93,26 @@ enum class Interval(val label: String) {
 }
 
 data class Report(val entries: List<Entry>) {
-    val income = entries.filter { it.type == Kind.INCOME }.sumOf { it.amount }
-    val expense = entries.filter { it.type == Kind.EXPENSE }.sumOf { it.amount }
+    val income = entries.sumOf { if (it.type == Kind.INCOME) it.amount else 0L }
+    val expense = entries.sumOf { if (it.type == Kind.EXPENSE) it.amount else 0L }
     val net = income - expense
     val expensesByCategory by lazy { amountsByCategory(Kind.EXPENSE) }
     val incomeByCategory by lazy { amountsByCategory(Kind.INCOME) }
 
-    private fun amountsByCategory(kind: Kind) = entries.filter { it.type == kind }.flatMap(Entry::categoryAmounts)
-        .groupBy { it.category }
-        .mapValues { (_, rows) -> rows.sumOf { it.amount } }
-        .toList().sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first })
+    private fun amountsByCategory(kind: Kind): List<Pair<String, Long>> {
+        val totals = mutableMapOf<String, Long>()
+        for (entry in entries) {
+            if (entry.type != kind) continue
+            if (entry.allocations.isEmpty()) {
+                totals[entry.category] = (totals[entry.category] ?: 0L) + entry.amount
+            } else {
+                for (part in entry.allocations) {
+                    totals[part.category] = (totals[part.category] ?: 0L) + part.amount
+                }
+            }
+        }
+        return totals.toList().sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first })
+    }
 }
 
 fun summarize(entries: List<Entry>, period: Period) = Report(
