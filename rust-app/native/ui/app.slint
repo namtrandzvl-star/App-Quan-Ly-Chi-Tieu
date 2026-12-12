@@ -1,0 +1,1201 @@
+import { ReportChart, ChartSegment } from "report-chart.slint";
+export { ChartSegment }
+import { ScrollView } from "std-widgets.slint";
+
+import { EntryEditor, Line, Control, ScreenColors } from "entry-editor.slint";
+export { Line, Control }
+
+import { Motion, EnterSurface } from "motion.slint";
+export { Motion }
+
+component AppIcon inherits Path {
+    in property <string> name;
+    in property <color> ink;
+    width: 22px;
+    height: 22px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.ink;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+
+    commands: root.name == "overview" ? "M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z" :
+              root.name == "entries" ? "M6 3l3 2 3-2 3 2 3-2v18l-3-2-3 2-3-2-3 2z M9 9h6 M9 13h6 M9 17h4" :
+              root.name == "reports" ? "M3 20h18 M5 17v-5 M10 17V8 M15 17v-7 M20 17V4" :
+              root.name == "settings" ? "M3 6h18 M3 12h18 M3 18h18 M8 3v6 M15 9v6 M10 15v6" :
+              root.name == "back" ? "M20 12H4 M11 5l-7 7 7 7" :
+              root.name == "search" ? "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M14.5 14.5l5 5" :
+              root.name == "next" ? "M9 6l6 6-6 6" :
+              root.name == "check" ? "M5 12l4 4L19 6" :
+              root.name == "bank" ? "M3 9l9-5 9 5z M4 20h16 M6 11v7 M12 11v7 M18 11v7" :
+              root.name == "add" ? "M12 5v14 M5 12h14" :
+              root.name == "income" ? "M6 7l12 11 M9 18h9V9" :
+              root.name == "expense" ? "M6 17 18 6 M9 6h9v9" :
+              root.name == "food" ? "M4 3v6c0 2 2 3 4 3s4-1 4-3V3 M8 3v18 M18 3c-2 3-3 6-3 10h4 M19 3v18" :
+              root.name == "travel" ? "M4 16l2-8h12l2 8v3h-3v-2H7v2H4z M7 8l1-3h8l1 3 M7 13h2 M15 13h2" :
+              root.name == "bag" ? "M5 8h14l2 13H3z M8 9V7a4 4 0 0 1 8 0v2" :
+              root.name == "health" ? "M12 20l-7-7c-5-5 1-11 7-5 6-6 12 0 7 5z" :
+              root.name == "games" ? "M8 8h8c3 0 5 4 5 7s-3 4-5 1H8c-2 3-5 2-5-1s2-7 5-7z M7 11v4 M5 13h4 M15 13h1 M18 11h1" :
+              root.name == "wallet" ? "M3 6h16v13H3z M19 10h2v5h-6v-5z M4 6l12-3v3" :
+              root.name == "category" ? "M3 4h8l10 10-7 7L3 10z M7 8h.1" :
+              root.name == "period" ? "M4 6h16v14H4z M4 10h16 M8 4v4 M16 4v4 M8 14h1 M12 14h1 M16 14h1" :
+              "M6 8h12 M6 12h12 M6 16h8";
+}
+
+component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <color> focus-color;
+    in property <bool> interactive: true;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> hovering: touch.has-hover;
+    out property <bool> keyboard-focused: keys.has-focus;
+    callback activate();
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.interactive;
+    accessible-action-default => { if (root.interactive) { root.activate(); } }
+    border-color: root.focus-color;
+    border-width: keys.has-focus ? 2px : 0px;
+    animate background { duration: Motion.enabled ? 110ms : 0ms; }
+
+    @children
+    keys := FocusScope {
+        enabled: root.interactive;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+}
+
+component NavItem inherits Pressable {
+    in property <string> icon;
+    in property <string> caption;
+    in property <int> count;
+    in property <bool> selected;
+
+    min-width: 0px;
+    horizontal-stretch: 1;
+    border-radius: root.height / 2;
+    focus-color: #ffffff;
+    background: transparent;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+
+    AppIcon {
+        width: root.pressed ? 20px : 23px;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: 22px - self.height / 2;
+        name: root.icon;
+        ink: #ffffff;
+        animate width { duration: Motion.enabled ? 110ms : 0ms; }
+    }
+    Text {
+        x: 1px; y: 37px;
+        width: parent.width - 2px; height: 16px;
+        text: root.caption;
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: root.selected ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    if root.count > 0 : Rectangle {
+        width: root.count > 99 ? 28px : root.count > 9 ? 22px : 17px;
+        height: 17px;
+        x: min(root.width - self.width - 1px, root.width / 2 + 8px);
+        y: 3px;
+        border-radius: 9px;
+        background: #8c1814;
+        border-width: 1px;
+        border-color: #ffffff;
+        Text {
+            text: root.count > 99 ? "99+" : root.count;
+            color: #ffffff;
+            font-size: 9px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+component MotionText inherits Text {
+    private property <bool> dimmed: false;
+    opacity: root.dimmed ? 0.68 : 1;
+    animate opacity { duration: Motion.enabled && !root.dimmed ? 220ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    changed text => {
+        if Motion.enabled {
+            root.dimmed = true;
+            restore.start();
+        }
+    }
+    restore := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => { root.dimmed = false; self.stop(); }
+    }
+}
+
+component Metric inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> icon;
+    in property <color> ink;
+    in property <color> tile;
+    in property <color> icon-ink;
+
+    border-radius: 16px;
+    background: root.tile;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: 63px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        if root.icon != "" : VerticalLayout {
+            alignment: center;
+            AppIcon { name: root.icon; ink: root.icon-ink; width: 16px; height: 16px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: root.label; color: root.ink; font-size: 12px; font-weight: 500; overflow: elide; }
+            MotionText {
+                text: root.value;
+                color: root.ink;
+                font-size: 16px;
+                font-weight: 500;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component MonthCard inherits Rectangle {
+    in property <string> balance;
+    in property <string> income;
+    in property <string> expense;
+    in property <color> start;
+    in property <color> end;
+    in property <color> ink;
+    in property <color> tile;
+
+    height: 191px;
+    border-radius: 28px;
+    background: @linear-gradient(110deg, root.start 0%, root.end 100%);
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+        Text {
+            text: "Chênh lệch tháng này";
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        MotionText {
+            text: root.balance;
+            accessible-label: "Chênh lệch tháng này " + root.balance;
+            color: root.ink;
+            font-size: 28px;
+            font-weight: 400;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Metric { label: "Tổng thu"; value: root.income; ink: root.ink; icon-ink: root.ink; tile: root.tile; }
+            Metric { label: "Tổng chi"; value: root.expense; ink: root.ink; icon-ink: root.ink; tile: root.tile; }
+        }
+    }
+}
+
+component SearchField inherits Rectangle {
+    in property <ScreenColors> colors;
+    in property <string> value;
+    callback edit(string);
+
+    min-height: 49px;
+    border-radius: 14px;
+    background: root.colors.surface;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? root.colors.brand-ink : root.colors.outline;
+    animate border-color { duration: Motion.enabled ? 110ms : 0ms; }
+    forward-focus: input;
+    TouchArea { clicked => { input.focus(); } }
+    AppIcon {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        name: "search";
+        ink: root.colors.muted;
+    }
+    if input.text == "" : Text {
+        x: 42px;
+        width: parent.width - 54px;
+        height: parent.height;
+        text: "Tìm giao dịch";
+        color: root.colors.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 42px;
+        width: parent.width - 54px;
+        height: parent.height;
+        text: root.value;
+        font-size: 15px;
+        color: root.colors.ink;
+        selection-background-color: root.colors.brand-fill;
+        selection-foreground-color: root.colors.brand-ink;
+        vertical-alignment: center;
+        input-type: search;
+        accessible-label: "Tìm giao dịch";
+        edited => { root.edit(self.text); }
+    }
+}
+
+component FormField inherits VerticalLayout {
+    in property <ScreenColors> colors;
+    in property <Control> control;
+    private property <bool> multi-line: root.control.id == "statement-text" || root.control.id == "csv";
+    private property <bool> numeric: root.control.id == "amount" || root.control.id == "target" ||
+        root.control.id == "cash" || root.control.id == "bank" || root.control.id == "saved";
+    callback edit(string);
+
+    spacing: 5px;
+    Text {
+        text: root.control.label;
+        color: root.colors.ink;
+        font-size: 14px;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+    Rectangle {
+        min-height: root.multi-line ? 96px : 49px;
+        border-radius: 12px;
+        background: root.colors.surface;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? root.colors.brand-ink : root.colors.outline;
+        animate border-color { duration: Motion.enabled ? 110ms : 0ms; }
+        clip: true;
+        TouchArea { clicked => { input.focus(); } }
+        if input.text == "" : Text {
+            x: 12px;
+            y: root.multi-line ? 12px : 0px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: root.control.hint;
+            color: root.colors.muted;
+            font-size: 14px;
+            vertical-alignment: root.multi-line ? top : center;
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 12px;
+            y: root.multi-line ? 12px : 0px;
+            width: parent.width - 24px;
+            height: parent.height - (root.multi-line ? 24px : 0px);
+            text: root.control.value;
+            font-size: 15px;
+            color: root.colors.ink;
+            selection-background-color: root.colors.brand-fill;
+            selection-foreground-color: root.colors.brand-ink;
+            single-line: !root.multi-line;
+            vertical-alignment: root.multi-line ? top : center;
+            input-type: root.numeric ? number : text;
+            wrap: root.multi-line ? word-wrap : no-wrap;
+            accessible-label: root.control.label;
+            edited => { root.edit(self.text); }
+        }
+    }
+}
+
+component ListRow inherits Rectangle {
+    in property <ScreenColors> colors;
+    in property <Line> data;
+    in property <bool> transaction;
+    in property <bool> compact;
+    in property <bool> dark;
+    private property <bool> awaiting-review: root.transaction && root.data.pending;
+    private property <color> review-surface: root.dark ? #30271b : #fff7e8;
+    private property <color> review-fill: root.dark ? #523b1d : #ffe4ae;
+    private property <color> review-ink: root.dark ? #ffdda4 : #6a4100;
+    private property <color> review-outline: root.dark ? #a17945 : #d6a455;
+    callback confirm();
+    callback activate();
+    private property <string> glyph: !root.transaction ? "menu" :
+        root.data.amount.starts-with("+") ? "income" :
+        root.data.amount.starts-with("-") || root.data.amount.starts-with("−") ? "expense" : "entries";
+    private property <color> amount-ink: root.glyph == "income" ? root.colors.green :
+        root.glyph == "expense" ? root.colors.red : root.colors.ink;
+
+    min-height: max(root.awaiting-review ? (root.compact ? 96px : 88px) : root.data.detail == "" ? 50px : 64px,
+                    row-content.min-height);
+    row-button := Pressable {
+        label: root.data.title + (root.data.detail == "" ? "" : ", " + root.data.detail)
+               + (root.data.amount == "" ? "" : ", " + root.data.amount)
+               + (root.awaiting-review ? ", Cần xem lại" : "");
+        interactive: root.data.id != "";
+        focus-color: root.colors.brand-ink;
+        border-radius: 14px;
+        border-width: self.keyboard-focused ? 2px : root.awaiting-review ? 1px : 0px;
+        border-color: self.keyboard-focused ? self.focus-color : root.review-outline;
+        background: root.awaiting-review
+            ? (self.pressed || self.hovering ? root.review-surface.mix(root.review-fill, 72%) : root.review-surface)
+            : (self.pressed || self.hovering ? root.colors.inset : root.colors.surface);
+        activate => { root.activate(); }
+    }
+
+    row-content := HorizontalLayout {
+        padding-left: root.compact ? 10px : 14px;
+        padding-right: self.padding-left;
+        padding-top: root.compact ? 8px : 10px;
+        padding-bottom: self.padding-top;
+        spacing: root.compact ? 8px : 12px;
+        if root.transaction : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.compact ? 36px : 48px;
+                height: self.width;
+                border-radius: 15px;
+                background: root.colors.inset;
+                AppIcon {
+                    width: root.compact ? 20px : 24px;
+                    height: self.width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: root.data.icon == "" ? root.glyph : root.data.icon;
+                    ink: root.transaction ? root.amount-ink : root.colors.muted;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 3px;
+            if root.awaiting-review : HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 86px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: root.review-fill;
+                    Text {
+                        text: "Cần xem lại";
+                        color: root.review-ink;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: none;
+                    }
+                }
+            }
+            Text {
+                text: root.data.title;
+                color: root.colors.ink;
+                font-size: 16px;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            if root.data.detail != "" : Text {
+                text: root.data.detail;
+                color: root.colors.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        if root.data.amount != "" || root.awaiting-review : VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            if root.data.amount != "" : Text {
+                text: root.data.amount;
+                font-size: 13px;
+                font-weight: root.awaiting-review ? 600 : 500;
+                color: root.colors.ink;
+                horizontal-alignment: right;
+                overflow: elide;
+                min-width: 0px;
+                max-width: root.compact ? (root.awaiting-review ? 82px : 98px) : 144px;
+            }
+            if root.awaiting-review : HorizontalLayout {
+                alignment: end;
+                Pressable {
+                    width: 44px;
+                    height: 44px;
+                    label: "Xác nhận nhanh " + root.data.title + ", " + root.data.amount;
+                    focus-color: root.review-ink;
+                    border-radius: 22px;
+                    background: self.pressed || self.hovering
+                        ? root.review-fill.mix(root.review-outline, 72%) : root.review-fill;
+                    activate => { root.confirm(); }
+                    AppIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        name: "check";
+                        ink: root.review-ink;
+                    }
+                }
+            }
+        }
+        if row-button.interactive && root.data.amount == "" : VerticalLayout {
+            alignment: center;
+            AppIcon { width: 15px; height: 15px; name: "next"; ink: root.colors.muted; }
+        }
+    }
+}
+
+component ActionButton inherits Pressable {
+    in property <ScreenColors> colors;
+    in property <Line> data;
+    in property <bool> emphasis;
+    in property <bool> compact;
+    private property <bool> selected: root.compact && root.data.amount == "✓";
+    private property <bool> destructive: root.data.id.starts-with("delete-") || root.data.id == "restore-backup";
+
+    label: root.data.title + (root.selected ? ", đang chọn" : root.data.amount == "" ? "" : ", " + root.data.amount);
+    focus-color: root.colors.brand-ink;
+    min-width: 0px;
+    min-height: root.compact ? 44px : 49px;
+    border-radius: 12px;
+    background: root.pressed || root.hovering ? root.colors.inset :
+        root.emphasis || root.selected ? root.colors.brand-fill : root.colors.surface;
+
+    HorizontalLayout {
+        padding-left: root.compact ? 5px : 12px;
+        padding-right: root.compact ? 5px : 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.data.title;
+                color: root.destructive ? root.colors.red : root.emphasis || root.selected ? root.colors.brand-ink : root.colors.ink;
+                font-size: root.compact ? 12px : 14px;
+                font-weight: root.emphasis || root.selected ? 700 : 600;
+                horizontal-alignment: root.compact || root.emphasis ? center : left;
+                wrap: word-wrap;
+            }
+            if root.data.detail != "" : Text {
+                text: root.data.detail;
+                color: root.colors.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        if !root.compact && root.data.amount != "" : Text {
+            text: root.data.amount;
+            color: root.colors.brand-ink;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if !root.compact && !root.emphasis && root.data.amount == "" && !root.destructive : VerticalLayout {
+            alignment: center;
+            AppIcon { width: 15px; height: 15px; name: "next"; ink: root.colors.muted; }
+        }
+    }
+}
+
+component ChoiceGroup inherits HorizontalLayout {
+    in property <[Line]> choices;
+    in property <string> prefix;
+    in property <ScreenColors> colors;
+    callback choose(string);
+
+    for option in root.choices : VerticalLayout {
+        private property <bool> included: option.id.starts-with(root.prefix);
+        horizontal-stretch: self.included ? 1 : 0;
+        max-width: self.included ? 600px : 0px;
+        padding-left: self.included ? 2px : 0px;
+        padding-right: self.included ? 2px : 0px;
+        if self.included : ActionButton {
+            data: option;
+            compact: true;
+            colors: root.colors;
+            activate => { root.choose(option.id); }
+        }
+    }
+}
+
+component AssetLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> amount;
+    in property <string> icon;
+    in property <ScreenColors> colors;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: center;
+        AppIcon { width: 20px; height: 20px; name: root.icon; ink: root.colors.brand-ink; }
+    }
+    Text {
+        text: root.label; color: root.colors.ink; font-size: 16px;
+        horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap;
+    }
+    Text {
+        text: root.amount; color: root.colors.ink; font-size: 14px; font-weight: 500;
+        horizontal-alignment: right; vertical-alignment: center;
+    }
+}
+
+component DashboardAssets inherits Rectangle {
+    in property <Line> data;
+    in property <ScreenColors> colors;
+    callback edit();
+    border-radius: 24px;
+    background: root.colors.surface;
+    VerticalLayout {
+        padding: 16px; spacing: 13px;
+        HorizontalLayout {
+            Text { text: "Tài sản ban đầu"; color: root.colors.ink; font-size: 22px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+            Pressable {
+                label: "Sửa số dư"; width: 80px; min-height: 38px;
+                focus-color: root.colors.brand-ink;
+                background: self.pressed ? root.colors.inset : transparent;
+                activate => { root.edit(); }
+                Text { text: parent.label; color: root.colors.brand-ink; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        AssetLine { colors: root.colors; label: "Tiền tài khoản"; amount: root.data.detail; icon: "bank"; }
+        AssetLine { colors: root.colors; label: "Ví tiền mặt"; amount: root.data.amount; icon: "wallet"; }
+    }
+}
+
+component SettingsGroup inherits Rectangle {
+    in property <string> heading;
+    in property <string> description;
+    in property <[Line]> actions;
+    in property <[string]> keys;
+    in property <ScreenColors> colors;
+    callback choose(string);
+    border-radius: 20px;
+    background: root.colors.surface;
+    VerticalLayout {
+        padding: 16px; spacing: 6px;
+        Text { text: root.heading; font-size: 22px; color: root.colors.ink; wrap: word-wrap; }
+        if root.description != "" : MotionText { text: root.description; font-size: 14px; color: root.colors.ink; wrap: word-wrap; }
+        for key in root.keys : VerticalLayout {
+            for action in root.actions : VerticalLayout {
+                if action.id == key : Pressable {
+                    label: action.title + (action.amount == "" ? "" : ", " + action.amount);
+                    min-height: 48px; border-radius: 20px;
+                    focus-color: root.colors.brand-ink;
+                    background: self.pressed ? root.colors.inset : transparent;
+                    activate => { root.choose(action.id); }
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 8px; spacing: 8px;
+                        Text { text: action.title; color: root.colors.brand-ink; font-size: 14px; font-weight: 500; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                        if action.amount == "Bật" || action.amount == "Tắt" : VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 24px; width: 42px; border-radius: 12px;
+                                background: action.amount == "Bật" ? root.colors.brand-ink : root.colors.inset;
+                                Rectangle {
+                                    x: action.amount == "Bật" ? 21px : 3px; y: 3px;
+                                    height: 18px; width: 18px; border-radius: 9px;
+                                    background: root.colors.surface;
+                                    animate x { duration: Motion.enabled ? 110ms : 0ms; }
+                                }
+                            }
+                        }
+                        if action.amount != "" && action.amount != "Bật" && action.amount != "Tắt" : Text {
+                            text: action.amount;
+                            color: root.colors.brand-ink;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ThemePalette inherits VerticalLayout {
+    in property <[Line]> choices;
+    in property <ScreenColors> colors;
+    callback choose(string);
+    spacing: 6px;
+    for row in 3 : HorizontalLayout {
+        spacing: 6px;
+        for column in 5 : Pressable {
+            private property <Line> choice: root.choices[row * 5 + column];
+            horizontal-stretch: 1;
+            interactive: self.choice.id != "";
+            label: self.choice.title + (self.choice.amount == "✓" ? ", đang chọn" : "");
+            focus-color: root.colors.brand-ink;
+            min-height: 48px;
+            border-radius: 12px;
+            background: self.pressed ? root.colors.inset : (self.choice.amount == "✓" ? root.colors.brand-fill : root.colors.surface);
+            activate => { root.choose(self.choice.id); }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 26px; height: 26px; border-radius: 13px;
+                background: parent.choice.accent;
+                border-width: 1px;
+                border-color: root.colors.outline;
+            }
+        }
+    }
+}
+
+export component ExpenseWindow inherits Window {
+    private property <length> safe-width: max(0px, root.width - root.safe-area-insets.left - root.safe-area-insets.right);
+    private property <length> content-width: min(root.safe-width, 640px);
+    in property <string> screen: "overview";
+    in property <string> heading: "Tổng quan";
+    in property <string> subtitle;
+    in property <string> balance: "0 ₫";
+    in property <string> income: "0 ₫";
+    in property <string> expense: "0 ₫";
+    in property <string> status;
+    in property <color> primary: #ffc44d;
+    in property <[Line]> items;
+    in property <[Line]> actions;
+    in property <[Control]> controls;
+    in property <bool> modal-open;
+    in property <string> modal-kind;
+    in property <string> modal-title;
+    in property <string> modal-description;
+    in property <string> modal-status;
+    in property <[Line]> modal-items;
+    in property <[Line]> modal-actions;
+    in property <[Line]> modal-swatches;
+    in property <bool> modal-apply-enabled;
+    in property <[Control]> modal-controls;
+    in property <bool> editor-open;
+    in property <string> editor-heading;
+    in property <string> editor-source;
+    in property <string> editor-status;
+    in property <[Line]> editor-actions;
+    in property <[Control]> editor-controls;
+    in property <bool> editor-income;
+    in property <bool> editor-save;
+    in property <bool> editor-pending;
+    in property <bool> editor-splitting;
+    in property <string> editor-allocation-status;
+    in property <int> editor-year;
+    in property <int> editor-month;
+    in property <int> editor-day;
+    in property <bool> searchable;
+    in property <bool> dark;
+    in property <string> query;
+    in property <bool> show-back: !root.main-tab;
+    in property <string> empty-title;
+    in property <string> empty-detail;
+    in property <string> list-title;
+    in property <bool> history-filters-open;
+    in property <int> pending-review-count;
+    in property <string> report-range;
+    in property <bool> report-shift;
+    in property <[ChartSegment]> chart-segments;
+    in property <string> chart-title;
+    in property <string> chart-total;
+    in property <string> chart-kind;
+    in property <bool> chart-overflow;
+    callback navigate(string);
+    callback invoke(string);
+    callback item-action(string);
+    callback field-change(string, string);
+    callback search-change(string);
+
+    private property <bool> main-tab: root.screen == "overview" || root.screen == "entries" || root.screen == "reports" || root.screen == "settings";
+    private property <length> navigation-pill-height: 70px;
+    private property <length> navigation-bottom-gap: 8px;
+    private property <length> navigation-content-width: min(max(0px, root.safe-width - 24px), 392px);
+    private property <color> navigation-start: root.amber ? (root.dark ? #8d421f : #a34c25) : root.primary.mix(#000000, root.dark ? 33% : 37%);
+    private property <color> navigation-end: root.amber ? (root.dark ? #592d1d : #87361c) : root.primary.mix(#000000, root.dark ? 23% : 28%);
+    private property <length> title-row-height: 67px;
+    private property <bool> show-add: root.screen == "overview" || root.screen == "entries";
+    private property <bool> amber: root.primary == #ffc44d;
+    private property <color> hero-start: root.amber ? #ffc44d : root.primary.mix(#ffffff, 22%);
+    private property <color> hero-end: root.amber ? #f5842a : root.primary.mix(#ffffff, 46%);
+    private property <color> ink-on-primary: #2b1a12;
+    private property <int> tab-index: root.screen == "entries" ? 1 : root.screen == "reports" ? 2 : root.screen == "settings" ? 3 : 0;
+    private property <int> previous-tab: 0;
+    private property <bool> previous-main-tab: true;
+    private property <float> tab-lane: root.tab-index;
+    private property <length> tab-offset: 0px;
+    private property <bool> offset-start: false;
+    animate tab-offset { duration: Motion.enabled && !root.offset-start ? 220ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    settle-tab := Timer {
+        interval: 1ms; running: false;
+        triggered => { root.offset-start = false; root.tab-offset = 0px; self.stop(); }
+    }
+    animate tab-lane { duration: Motion.enabled ? 300ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate hero-start, hero-end { duration: Motion.enabled ? 220ms : 0ms; }
+    private property <ScreenColors> colors: {
+        page: root.amber ? (root.dark ? #211611 : #fff7ec) : root.primary.mix(root.dark ? #000000 : #ffffff, root.dark ? 13% : 5%),
+        surface: root.amber ? (root.dark ? #30211a : #fffcf7) : root.primary.mix(root.dark ? #000000 : #ffffff, root.dark ? 21% : 2%),
+        inset: root.amber ? (root.dark ? #412c21 : #ffebd8) : root.primary.mix(root.dark ? #000000 : #ffffff, root.dark ? 32% : 16%),
+        outline: root.amber ? (root.dark ? #ba9278 : #936d58) : root.primary.mix(root.dark ? #ffffff : #000000, root.dark ? 50% : 62%),
+        ink: root.amber ? (root.dark ? #fff7ec : #2b1a12) : root.primary.mix(root.dark ? #ffffff : #000000, root.dark ? 5% : 14%),
+        muted: root.dark ? #e2beaa : #6d5142,
+        brand-ink: root.amber ? (root.dark ? #ffc44d : #95400e) : (root.dark ? root.primary.mix(#ffffff, 34%) : root.primary.mix(#000000, 48%)),
+        brand-fill: root.dark ? root.primary.mix(#000000, 42%) : root.primary.mix(#ffffff, 30%),
+        green: root.dark ? #92d3a2 : #2b6841,
+        red: root.dark ? #ffad9d : #a7392c,
+    };
+
+    title: "Quản lý chi tiêu";
+    background: root.colors.page;
+    min-width: 285px;
+    preferred-width: 393px;
+    preferred-height: 780px;
+
+    changed screen => {
+        main-scroll.content-y = 0px;
+        if root.main-tab {
+            if Motion.enabled && root.tab-index != root.previous-tab {
+                root.offset-start = true;
+                root.tab-offset = root.tab-index > root.previous-tab ? 16px : -16px;
+                settle-tab.start();
+            }
+            root.previous-tab = root.tab-index;
+        }
+        if Motion.enabled && root.main-tab != root.previous-main-tab {
+            root.offset-start = true;
+            root.tab-offset = root.main-tab ? -8px : 8px;
+            settle-tab.start();
+        }
+        root.previous-main-tab = root.main-tab;
+    }
+
+    VerticalLayout {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.safe-width;
+        height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+        Rectangle {
+            height: root.subtitle == "" ? root.title-row-height : root.subtitle.character-count > 65 ? 98px : 90px;
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: root.content-width;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 10px;
+                if root.show-back : VerticalLayout {
+                    alignment: center;
+                    Pressable {
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 14px;
+                        background: self.pressed ? root.colors.inset : root.colors.surface;
+                        label: "Quay lại";
+                        focus-color: root.colors.brand-ink;
+                        activate => { root.navigate("back"); }
+                        AppIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            name: "back";
+                            ink: root.colors.ink;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: root.heading;
+                        color: root.colors.ink;
+                        font-size: root.width < 340px ? 28px : 32px;
+                        font-weight: 400;
+                        overflow: elide;
+                    }
+                    if root.subtitle != "" : Text {
+                        text: root.subtitle;
+                        color: root.colors.muted;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.show-add : Rectangle {
+                    width: 48px;
+                    Pressable {
+                        x: 0px;
+                        y: (root.title-row-height - self.height) / 2;
+                        width: parent.width; height: 48px;
+                        border-radius: 15px;
+                        background: self.pressed ? root.hero-end : root.hero-start;
+                        label: "Thêm giao dịch";
+                        focus-color: root.colors.brand-ink;
+                        activate => { root.invoke("new-entry"); }
+                        AppIcon {
+                            width: parent.pressed ? 21px : 24px;
+                            height: self.width;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            name: "add";
+                            ink: root.ink-on-primary;
+                            animate width { duration: Motion.enabled ? 110ms : 0ms; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.screen == "overview" : Rectangle {
+            height: 204px;
+            MonthCard {
+                x: (parent.width - self.width) / 2;
+                width: min(parent.width - 40px, 600px);
+                balance: root.balance;
+                income: root.income;
+                expense: root.expense;
+                start: root.hero-start;
+                end: root.hero-end;
+                ink: root.ink-on-primary;
+                tile: #ffffff38;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            main-scroll := ScrollView {
+                y: 0px;
+                x: (parent.width - self.width) / 2 + root.tab-offset;
+                width: root.content-width;
+                height: parent.height;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                vertical-scrollbar-policy: always-off;
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 4px;
+                    padding-bottom: 22px + (root.main-tab ? root.navigation-pill-height + root.navigation-bottom-gap : 0px);
+                    alignment: start;
+                    spacing: 13px;
+
+                    if root.status != "" : EnterSurface {
+                        border-radius: 12px;
+                        background: root.colors.inset;
+                        VerticalLayout {
+                            padding: 11px;
+                            Text { text: root.status; color: root.colors.ink; font-size: 13px; wrap: word-wrap; }
+                        }
+                    }
+
+                    if root.searchable : SearchField {
+                        colors: root.colors;
+                        value: root.query;
+                        edit(value) => { root.search-change(value); }
+                    }
+
+                    if root.screen == "entries" || root.screen == "pending" : ChoiceGroup {
+                        choices: root.actions; colors: root.colors; prefix: "filter:";
+                        choose(id) => { root.invoke(id); }
+                    }
+
+                    if root.screen == "reports" : VerticalLayout {
+                        spacing: 8px;
+                        ChoiceGroup { choices: root.actions; colors: root.colors; prefix: "period:"; choose(id) => { root.invoke(id); } }
+                        HorizontalLayout {
+                            for button in ["report-prev", "report-dates", "report-next"] : Pressable {
+                                label: button == "report-prev" ? "‹" : button == "report-next" ? "›" : root.report-range;
+                                interactive: button == "report-dates" || root.report-shift;
+                                min-width: button == "report-dates" ? 0px : 48px;
+                                max-width: button == "report-dates" ? 600px : 48px;
+                                horizontal-stretch: button == "report-dates" ? 1 : 0;
+                                min-height: 44px;
+                                focus-color: root.colors.brand-ink;
+                                background: self.pressed ? root.colors.inset : transparent;
+                                activate => { root.invoke(button); }
+                                MotionText {
+                                    text: parent.label; font-size: 14px; color: root.colors.brand-ink;
+                                    horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 7px;
+                            Metric { label: "Tổng thu"; value: root.income; ink: root.colors.ink; tile: root.colors.inset; }
+                            Metric { label: "Tổng chi"; value: root.expense; ink: root.colors.ink; tile: root.colors.inset; }
+                        }
+                        Metric { label: "Chênh lệch"; value: root.balance; ink: root.colors.ink; tile: root.colors.inset; }
+                        ChoiceGroup { choices: root.actions; colors: root.colors; prefix: "report:"; choose(id) => { root.invoke(id); } }
+                        ReportChart {
+                            segments: root.chart-segments; title: root.chart-title; total: root.chart-total;
+                            kind: root.chart-kind; overflow: root.chart-overflow; animate-motion: Motion.enabled;
+                            surface: root.colors.surface; ink: root.colors.ink; muted: root.colors.muted;
+                            select(index) => { root.invoke("chart:" + index); }
+                            show-all => { root.invoke("report-show-all"); }
+                        }
+                    }
+
+                    if root.screen != "entries" && root.screen != "pending" : VerticalLayout {
+                        for field in root.controls : FormField {
+                            colors: root.colors; control: field;
+                            edit(value) => { root.field-change(field.id, value); }
+                        }
+                    }
+                    if root.screen == "entries" || root.screen == "pending" : Rectangle {
+                        clip: true;
+                        height: root.history-filters-open ? filter-stack.preferred-height : 0px;
+                        opacity: root.history-filters-open ? 1 : 0;
+                        animate height, opacity { duration: !Motion.enabled ? 0ms : root.history-filters-open ? 220ms : 140ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                        filter-stack := VerticalLayout {
+                            spacing: 8px;
+                            for field in root.controls : FormField {
+                                colors: root.colors; control: field;
+                                edit(value) => { root.field-change(field.id,value); }
+                            }
+                        }
+                    }
+
+                    if root.screen == "overview" : VerticalLayout {
+                        spacing: 13px;
+                        for action in root.actions : VerticalLayout {
+                            if action.id == "assets" : DashboardAssets {
+                                data: action; colors: root.colors;
+                                edit => { root.invoke("assets"); }
+                            }
+                            if action.id == "notification-permission" : Pressable {
+                                label: action.title; min-height: 44px; border-radius: 22px;
+                                focus-color: root.colors.outline; border-width: 1px;
+                                background: self.pressed ? root.colors.inset : transparent;
+                                activate => { root.invoke("notification-permission"); }
+                                Text {
+                                    text: action.title; color: root.colors.brand-ink;
+                                    font-size: 14px; font-weight: 500;
+                                    horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+                                }
+                            }
+                            if action.id == "dashboard-budget" : Rectangle {
+                                border-radius: 12px; background: root.dark ? #392d45 : #e5deea;
+                                VerticalLayout {
+                                    padding: 16px; spacing: 8px;
+                                    Text { text: "Ngân sách tháng này"; color: root.colors.ink; font-size: 22px; }
+                                    HorizontalLayout {
+                                        Text { text: action.title; color: root.colors.ink; font-size: 16px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                                        Text { text: action.amount; color: root.colors.ink; font-size: 13px; vertical-alignment: center; horizontal-alignment: right; }
+                                    }
+                                    Rectangle {
+                                        height: 4px; border-radius: 2px; background: root.colors.brand-fill;
+                                        Rectangle {
+                                            x: 0px; y: 0px; width: parent.width * action.progress; height: parent.height;
+                                            border-radius: 2px; background: root.colors.brand-ink;
+                                            animate width { duration: Motion.enabled ? 410ms : 0ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+                                    }
+                                    Text { text: action.detail; color: root.colors.brand-ink; font-size: 12px; }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.screen == "settings" : VerticalLayout {
+                        spacing: 14px;
+                        SettingsGroup { heading: "Giao diện"; keys: ["appearance"]; actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
+                        SettingsGroup { heading: "Thông báo của ứng dụng"; description: "Nhắc giao dịch chờ duyệt, ngân sách đạt 80% hoặc 100% và hóa đơn đến hạn.";
+                            keys: ["toggle:floating", "notification-permission", "notification-settings"]; actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
+                        SettingsGroup { heading: "Quản lý tài chính"; keys: ["budgets","bills","statement","rules","goals","backup"];
+                            actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
+                        SettingsGroup { heading: "Thông báo ngân hàng";
+                            description: "Cấp quyền đọc thông báo và cho phép chạy nền, rồi bật ngân hàng bạn dùng.";
+                            keys: ["notification-access", "background-access", "toggle:bankMb", "toggle:bankVcb", "scan-notifications", "sample-notification"];
+                            actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
+                        SettingsGroup { heading: "Danh mục"; keys: ["labels"]; actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
+                    }
+
+                    if root.screen != "overview" && root.screen != "settings" : VerticalLayout {
+                        for action in root.actions : VerticalLayout {
+                            if !action.id.starts-with("filter:") &&
+                                !action.id.starts-with("kind:") && !action.id.starts-with("amount:") &&
+                                !action.id.starts-with("period:") && !action.id.starts-with("report:") &&
+                                !action.id.starts-with("theme:") : VerticalLayout {
+                                padding-bottom: 8px;
+                                ActionButton {
+                                    data: action;
+                                    colors: root.colors;
+                                    emphasis: action.id.starts-with("save-") || action.id.starts-with("new-") ||
+                                        action.id == "open-statement" || action.id == "import-statement";
+                                    activate => { root.invoke(action.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.list-title != "" || root.screen == "overview" : Text {
+                        text: root.list-title == "" ? "Giao dịch gần đây" : root.list-title;
+                        color: root.colors.ink;
+                        font-size: 19px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+
+                    for item in root.items : ListRow {
+                        compact: root.content-width < 360px;
+                        dark: root.dark;
+                        data: item;
+                        colors: root.colors;
+                        transaction: root.screen == "overview" || root.screen == "entries" || root.screen == "pending" || root.screen == "uncategorized" || root.screen == "report-entries" || root.screen == "preview";
+                        activate => { root.item-action(item.id); }
+                        confirm => { root.invoke("confirm-quick:" + item.id); }
+                    }
+
+                    if root.items.length == 0 && (root.empty-title != "" || root.screen == "entries" || root.screen == "overview") : Rectangle {
+                        border-radius: 15px;
+                        background: root.colors.surface;
+                        border-width: 1px;
+                        border-color: root.colors.outline;
+                        VerticalLayout {
+                            padding: 15px;
+                            spacing: 5px;
+                            Text {
+                                text: root.empty-title != "" ? root.empty-title : root.searchable && root.query != "" ? "Không tìm thấy giao dịch" : "Chưa có giao dịch";
+                                color: root.colors.ink;
+                                font-size: 15px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.empty-detail != "" ? root.empty-detail : root.searchable && root.query != "" ? "Thử từ khóa khác hoặc thay đổi bộ lọc." : "Thêm một khoản thu hoặc chi để bắt đầu.";
+                                color: root.colors.muted;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    }
+    if root.main-tab : Rectangle {
+        x: root.safe-area-insets.left + (root.safe-width - self.width) / 2;
+        y: root.height - root.safe-area-insets.bottom - self.height - root.navigation-bottom-gap;
+        width: root.navigation-content-width;
+        height: root.navigation-pill-height;
+        accessible-role: navigation;
+        accessible-label: "Điều hướng chính";
+        border-radius: self.height / 2;
+        background: @linear-gradient(145deg, root.navigation-start, root.navigation-end);
+        border-width: 1px;
+        border-color: #ffffff35;
+        selection := Rectangle {
+            x: 4px + self.width * root.tab-lane;
+            y: 4px;
+            width: (parent.width - 8px) / 4;
+            height: parent.height - 8px;
+            border-radius: self.height / 2;
+            background: @linear-gradient(145deg, #ffffff1f, #ffffff12);
+            border-width: 1px;
+            border-color: #ffffff52;
+        }
+        HorizontalLayout {
+            padding: 4px;
+            NavItem {
+                caption: "Tổng quan"; label: self.caption; icon: "overview"; selected: root.screen == "overview";
+                activate => { root.navigate("overview"); }
+            }
+            NavItem {
+                caption: "Giao dịch"; icon: "entries"; selected: root.screen == "entries";
+                count: root.pending-review-count;
+                label: root.pending-review-count > 0 ? self.caption + ", " + root.pending-review-count + " giao dịch cần xem lại" : self.caption;
+                activate => { root.navigate("entries"); }
+            }
+            NavItem {
+                caption: "Thống kê"; label: self.caption; icon: "reports"; selected: root.screen == "reports";
+                activate => { root.navigate("reports"); }
+            }
+            NavItem {
+                caption: "Cài đặt"; label: self.caption; icon: "settings"; selected: root.screen == "settings";
+                activate => { root.navigate("settings"); }
+            }
+        }
+    }
+    if root.modal-open : EnterSurface {
+        property <string> route: root.modal-kind;
+        changed route => { tool-scroll.content-y = 0px; }
+        background: #00000052;
+        TouchArea { clicked => { root.navigate("back"); } }
+        modal := Rectangle {
+            width: min(max(0px, root.safe-width - (root.safe-width < 340px ? 24px : 48px)), 480px);
+            height: min(max(0px, parent.height - root.safe-area-insets.top - root.safe-area-insets.bottom - 36px), modal-stack.preferred-height);
+            x: root.safe-area-insets.left + (root.safe-width - self.width) / 2;
+            y: root.safe-area-insets.top + (parent.height - root.safe-area-insets.top - root.safe-area-insets.bottom - self.height) / 2 + parent.entry-offset;
+            border-radius: 28px;
+            background: root.colors.surface;
+            TouchArea {}
+            modal-stack := VerticalLayout {
+                padding: 24px; spacing: 12px;
+                MotionText { text: root.modal-title; font-size: 24px; color: root.colors.ink; wrap: word-wrap; }
+                if root.modal-description != "" : Text { text: root.modal-description; font-size: 14px; color: root.colors.muted; wrap: word-wrap; }
+                if root.modal-status != "" : MotionText { text: root.modal-status; font-size: 13px; color: root.colors.brand-ink; wrap: word-wrap; }
+                tool-scroll := ScrollView {
+                    vertical-stretch: 1;
+                    preferred-height: tool-content.preferred-height;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    tool-content := VerticalLayout {
+                        spacing: 8px;
+                        if root.modal-kind == "appearance" : ThemePalette { choices: root.modal-swatches; colors: root.colors; choose(id) => { root.invoke(id); } }
+                        for field in root.modal-controls : FormField {
+                            colors: root.colors; control: field; edit(value) => { root.field-change(field.id,value); }
+                        }
+                        for item in root.modal-items : ListRow {
+                            compact: root.safe-width < 420px;
+                            dark: root.dark;
+                            colors: root.colors; data: item; transaction: root.modal-kind == "preview";
+                            activate => { root.item-action(item.id); }
+                        }
+                        for action in root.modal-actions : ActionButton {
+                            data: action; colors: root.colors;
+                            interactive: action.id != "save-theme" || root.modal-apply-enabled;
+                            opacity: self.interactive ? 1 : 0.55;
+                            emphasis: action.id.starts-with("save-") || action.id.starts-with("apply-") || action.id == "import-statement";
+                            activate => { root.invoke(action.id); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Pressable {
+                        label: "Đóng"; width: 64px; min-height: 40px; border-radius: 20px;
+                        focus-color: root.colors.brand-ink;
+                        background: self.pressed ? root.colors.inset : transparent;
+                        activate => { root.navigate("back"); }
+                        Text { text: parent.label; color: root.colors.brand-ink; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; font-weight: 500; }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.editor-open : EntryEditor {
+        width: root.width; height: root.height;
+        colors: root.colors; primary: root.colors.brand-ink;
+        heading: root.editor-heading; source: root.editor-source; status: root.editor-status;
+        actions: root.editor-actions; controls: root.editor-controls;
+        animate-motion: Motion.enabled;
+        income: root.editor-income; pending: root.editor-pending; splitting: root.editor-splitting; save-enabled: root.editor-save;
+        allocation-status: root.editor-allocation-status;
+        date-year: root.editor-year; date-month: root.editor-month; date-day: root.editor-day;
+        left-inset: root.safe-area-insets.left; right-inset: root.safe-area-insets.right;
+        top-inset: root.safe-area-insets.top; bottom-inset: root.safe-area-insets.bottom;
+        invoke(id) => { root.invoke(id); }
+        field-change(id,value) => { root.field-change(id,value); }
+        dismiss => { root.navigate("back"); }
+    }
+}

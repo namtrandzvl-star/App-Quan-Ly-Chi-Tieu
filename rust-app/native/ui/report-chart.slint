@@ -1,0 +1,287 @@
+export struct ChartSegment {
+    label: string,
+    amount: string,
+    fraction: float,
+    color: color,
+}
+
+component ChartAction inherits Rectangle {
+    in property <string> label;
+    in property <color> ink;
+    in property <bool> enabled: true;
+    in property <bool> animate-motion;
+    callback activate();
+
+    min-height: 48px;
+    border-radius: 8px;
+    border-color: root.ink;
+    border-width: keys.has-focus ? 2px : 0px;
+    background: touch.pressed ? root.ink.with-alpha(0.12)
+        : touch.has-hover ? root.ink.with-alpha(0.06) : transparent;
+    animate background { duration: root.animate-motion ? 110ms : 0ms; }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.activate(); } }
+
+    @children
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+}
+
+component RingSlice inherits Path {
+    in property <float> diameter;
+    in property <float> start;
+    in property <float> sweep;
+    in property <bool> separated;
+
+    property <float> center: root.diameter / 2;
+    property <float> radius: max(0, root.center - 12);
+    property <float> gap: root.separated ? min(root.sweep / 4, 2.4) : 0;
+    property <float> first: root.start - 90 + root.gap / 2;
+    property <float> span: root.sweep - root.gap;
+    property <float> middle: root.first + root.span / 2;
+    property <float> last: root.first + root.span;
+
+    pure function point-x(degrees: float) -> float { return root.center + root.radius * cos(degrees * 1deg); }
+    pure function point-y(degrees: float) -> float { return root.center + root.radius * sin(degrees * 1deg); }
+
+    x: 0px;
+    y: 0px;
+    width: root.diameter * 1px;
+    height: root.diameter * 1px;
+    fit: preserve;
+    stroke-width: 24px;
+    visible: root.span > 0 && root.radius > 0;
+
+    MoveTo { x: root.point-x(root.first); y: root.point-y(root.first); }
+    // Two half-arcs also cover a full 360° slice, whose endpoints coincide.
+    ArcTo {
+        radius-x: root.radius;
+        radius-y: root.radius;
+        sweep: true;
+        x: root.point-x(root.middle);
+        y: root.point-y(root.middle);
+    }
+    ArcTo {
+        radius-x: root.radius;
+        radius-y: root.radius;
+        sweep: true;
+        x: root.point-x(root.last);
+        y: root.point-y(root.last);
+    }
+}
+
+export component ReportChart inherits Rectangle {
+    in property <[ChartSegment]> segments;
+    in property <string> title;
+    in property <string> total;
+    in property <string> kind: "chi";
+    in property <bool> animate-motion: true;
+    in property <bool> overflow;
+    in property <color> surface;
+    in property <color> ink;
+    in property <color> muted;
+    callback select(int);
+    callback show-all();
+
+    property <int> selected: -1;
+    property <bool> empty: root.segments.length == 0;
+    property <string> center-title: root.selected >= 0 && root.selected < root.segments.length
+        ? root.segments[root.selected].label : "Tổng " + root.kind;
+    property <string> center-amount: root.selected >= 0 && root.selected < root.segments.length
+        ? root.segments[root.selected].amount : root.total;
+    property <bool> started: false;
+    property <float> amount-opacity: root.animate-motion && amount-change.running ? 0.68 : 1;
+    animate amount-opacity {
+        duration: root.animate-motion && !amount-change.running ? 220ms : 0ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    // Android shows at most six slices, with the last serving as the overflow group.
+    pure function degrees(index: int) -> float {
+        return (root.started || !root.animate-motion) && index < root.segments.length
+            ? clamp(root.segments[index].fraction, 0, 1) * 360 : 0;
+    }
+
+    property <float> first-sweep: root.degrees(0);
+    property <float> second-sweep: root.degrees(1);
+    property <float> third-sweep: root.degrees(2);
+    property <float> fourth-sweep: root.degrees(3);
+    property <float> fifth-sweep: root.degrees(4);
+    property <float> sixth-sweep: root.degrees(5);
+    animate first-sweep, second-sweep, third-sweep, fourth-sweep, fifth-sweep, sixth-sweep {
+        duration: root.animate-motion ? 410ms : 0ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    property <[float]> sweeps: [root.first-sweep, root.second-sweep, root.third-sweep,
+        root.fourth-sweep, root.fifth-sweep, root.sixth-sweep];
+    property <[float]> stops: [0, root.first-sweep, root.first-sweep + root.second-sweep,
+        root.first-sweep + root.second-sweep + root.third-sweep,
+        root.first-sweep + root.second-sweep + root.third-sweep + root.fourth-sweep,
+        root.first-sweep + root.second-sweep + root.third-sweep + root.fourth-sweep + root.fifth-sweep];
+
+    function choose(index: int) {
+        if (index >= 0 && index < root.segments.length) {
+            root.selected = index;
+            root.select(index);
+        }
+    }
+
+    changed segments => { root.selected = -1; }
+    changed kind => { root.selected = -1; }
+    changed total => { root.selected = -1; }
+    changed center-amount => {
+        if (root.animate-motion) {
+            amount-change.start();
+            amount-change.restart();
+        }
+    }
+
+    amount-change := Timer {
+        running: false;
+        interval: 16ms;
+        triggered => { self.stop(); }
+    }
+
+    Timer {
+        running: root.animate-motion && !root.started;
+        interval: 16ms;
+        triggered => { root.started = true; }
+    }
+
+    preferred-height: root.empty ? empty-body.height : chart-body.height;
+    height: self.preferred-height;
+    vertical-stretch: 0;
+    clip: true;
+    border-radius: 24px;
+    background: root.surface;
+
+    empty-body := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: self.preferred-height;
+        padding: 22px;
+        spacing: 5px;
+        opacity: root.empty ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: root.animate-motion ? (root.empty ? 220ms : 140ms) : 0ms; }
+        Text { text: "Chưa có khoản " + root.kind + " trong kỳ"; color: root.ink; font-size: 16px; font-weight: 500; wrap: word-wrap; }
+        Text { text: "Khoản " + root.kind + " đã xác nhận sẽ xuất hiện ở đây."; color: root.muted; font-size: 14px; wrap: word-wrap; }
+    }
+
+    chart-body := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 10px;
+        opacity: root.empty ? 0 : 1;
+        visible: self.opacity > 0;
+        animate opacity { duration: root.animate-motion ? (root.empty ? 140ms : 220ms) : 0ms; }
+
+        Text { text: root.title; color: root.ink; font-size: 22px; wrap: word-wrap; }
+
+        Rectangle {
+            height: min(self.width, 210px);
+            ring := Rectangle {
+                width: parent.height;
+                height: parent.height;
+                x: (parent.width - self.width) / 2;
+                accessible-role: image;
+                accessible-label: "Biểu đồ " + root.kind + " theo danh mục, tổng " + root.total + ". Có chú giải bên dưới.";
+
+                for segment[index] in root.segments: RingSlice {
+                    diameter: parent.width / 1px;
+                    start: root.stops[index];
+                    sweep: root.sweeps[index];
+                    separated: root.segments.length > 1;
+                    stroke: segment.color;
+                }
+
+                VerticalLayout {
+                    width: max(0px, parent.width - 54px);
+                    height: self.preferred-height;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    Text { text: root.center-title; color: root.ink; font-size: 12px; font-weight: 500; horizontal-alignment: center; overflow: elide; }
+                    Text { text: root.center-amount; color: root.ink; font-size: 16px; font-weight: 500; horizontal-alignment: center; overflow: elide; opacity: root.amount-opacity; }
+                }
+
+                TouchArea {
+                    enabled: !root.empty;
+                    clicked => {
+                        let dx = (self.mouse-x - self.width / 2) / 1px;
+                        let dy = (self.mouse-y - self.height / 2) / 1px;
+                        let radius = sqrt(dx * dx + dy * dy);
+                        if (radius > 0 && radius >= self.width / 2 / 1px - 30) {
+                            let clockwise = acos(clamp(-dy / radius, -1, 1)) / 1deg;
+                            let angle = dx < 0 ? 360 - clockwise : clockwise;
+                            if (angle < root.stops[1]) { root.choose(0); }
+                            else if (angle < root.stops[2]) { root.choose(1); }
+                            else if (angle < root.stops[3]) { root.choose(2); }
+                            else if (angle < root.stops[4]) { root.choose(3); }
+                            else if (angle < root.stops[5]) { root.choose(4); }
+                            else if (angle < root.stops[5] + root.sixth-sweep) { root.choose(5); }
+                        }
+                    }
+                }
+            }
+        }
+
+        for segment[index] in root.segments: ChartAction {
+            label: segment.label + " · " + segment.amount;
+            ink: root.ink;
+            animate-motion: root.animate-motion;
+            activate => { root.choose(index); }
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    width: 12px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: segment.color;
+                    }
+                }
+                Text { text: segment.label; color: root.ink; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Text { text: segment.amount + " · " + round(segment.fraction * 100) + "%"; color: root.ink; font-size: 14px; vertical-alignment: center; }
+            }
+        }
+
+        if root.overflow && !root.empty: ChartAction {
+            label: "Xem tất cả khoản " + root.kind;
+            ink: root.ink;
+            animate-motion: root.animate-motion;
+            activate => { root.show-all(); }
+            Text { text: parent.label; color: root.ink; font-size: 14px; font-weight: 500; vertical-alignment: center; }
+        }
+
+        if root.selected >= 0 && root.selected < root.segments.length: Text {
+            text: root.center-title + " · " + root.center-amount;
+            color: root.ink;
+            font-size: 14px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+}

@@ -1,0 +1,881 @@
+import { Motion, EnterSurface } from "motion.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct Line {
+    id: string,
+    title: string,
+    detail: string,
+    amount: string,
+    accent: color,
+    icon: string,
+    pending: bool,
+    progress: float,
+}
+
+export struct Control {
+    id: string,
+    label: string,
+    value: string,
+    hint: string,
+}
+
+export struct ScreenColors {
+    page: color,
+    surface: color,
+    inset: color,
+    outline: color,
+    ink: color,
+    muted: color,
+    brand-ink: color,
+    brand-fill: color,
+    green: color,
+    red: color,
+}
+
+component EditorButton inherits Rectangle {
+    in property <string> label;
+    in property <string> shortcut-label: root.label;
+    in property <string> icon;
+    in property <color> ink;
+    in property <color> fill-color: transparent;
+    in property <color> press-color;
+    in property <color> outline-color: transparent;
+    in property <bool> enabled: true;
+    in property <bool> selected: false;
+    in property <bool> checkable: false;
+    in property <bool> align-start: false;
+    in property <bool> small: false;
+    callback activate();
+
+    border-radius: root.height / 2;
+    border-width: keys.has-focus ? 2px : root.outline-color == transparent ? 0px : 1px;
+    border-color: keys.has-focus ? root.ink : root.outline-color;
+    background: touch.pressed || touch.has-hover ? root.press-color : root.fill-color;
+    animate background, border-color, opacity { duration: Motion.enabled ? 110ms : 0ms; }
+    min-width: 0px;
+    min-height: 40px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.shortcut-label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.selected;
+    accessible-action-default => { if (root.enabled) { root.activate(); } }
+    forward-focus: keys;
+
+    HorizontalLayout {
+        padding-left: root.small ? 3px : 12px;
+        padding-right: root.small ? 3px : 12px;
+        spacing: 6px;
+        alignment: root.align-start ? start : center;
+        if root.icon != "" : VerticalLayout {
+            alignment: center;
+            Path {
+                width: 17px;
+                height: 17px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: root.ink;
+                stroke-width: 1.7px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                commands: root.icon == "income" ? "M5 5l14 14 M10 19h9v-9" :
+                    root.icon == "expense" ? "M5 19 19 5 M10 5h9v9" :
+                    root.icon == "calendar" ? "M4 6h16v14H4z M4 10h16 M8 4v4 M16 4v4" :
+                    root.icon == "edit" ? "M4 16l11-11 4 4L8 20H4z M13 7l4 4" :
+                    root.icon == "previous" ? "M15 6l-6 6 6 6" :
+                    root.icon == "next" ? "M9 6l6 6-6 6" :
+                    root.icon == "food" ? "M4 3v6c0 2 2 3 4 3s4-1 4-3V3 M8 3v18 M18 3c-2 3-3 6-3 10h4 M19 3v18" :
+                    root.icon == "travel" ? "M4 16l2-8h12l2 8v3h-3v-2H7v2H4z M7 8l1-3h8l1 3 M7 13h2 M15 13h2" :
+                    root.icon == "bag" ? "M5 8h14l2 13H3z M8 9V7a4 4 0 0 1 8 0v2" :
+                    root.icon == "health" ? "M12 20l-7-7c-5-5 1-11 7-5 6-6 12 0 7 5z" :
+                    root.icon == "games" ? "M8 8h8c3 0 5 4 5 7s-3 4-5 1H8c-2 3-5 2-5-1s2-7 5-7z M7 11v4 M5 13h4 M15 13h1 M18 11h1" :
+                    "M3 4h8l10 10-7 7L3 10z M7 8h.1";
+            }
+        }
+        if root.label != "" : Text {
+            text: root.label;
+            color: root.ink;
+            font-size: root.small ? 12px : 14px;
+            font-weight: root.selected ? 700 : 600;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+}
+
+component EditorInput inherits Rectangle {
+    in property <ScreenColors> colors;
+    in property <Control> control;
+    in property <bool> numeric: false;
+    private property <bool> floated: input.has-focus || input.text != "";
+    private property <bool> invalid: root.control.id == "amount" && root.control.value != "" && root.control.value.to-float() <= 0;
+    private property <color> accent: root.invalid ? root.colors.red : input.has-focus ? root.colors.brand-ink : root.colors.outline;
+    callback edit(string);
+
+    min-height: 57px;
+    forward-focus: input;
+    Rectangle {
+        width: parent.width;
+        y: 7px;
+        height: parent.height - 7px;
+        border-width: input.has-focus || root.invalid ? 2px : 1px;
+        border-color: root.accent;
+        animate border-color { duration: Motion.enabled ? 110ms : 0ms; }
+        border-radius: 5px;
+    }
+    if root.floated : Rectangle {
+        x: 10px;
+        y: 0px;
+        width: min(parent.width - 20px, floating-label.preferred-width + 8px);
+        height: 14px;
+        background: root.colors.surface;
+        floating-label := Text {
+            x: 4px;
+            y: 0px;
+            height: parent.height;
+            width: parent.width - 8px;
+            text: root.control.label;
+            color: root.invalid ? root.colors.red : input.has-focus ? root.colors.brand-ink : root.colors.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    TouchArea { clicked => { input.focus(); } }
+    if !root.floated : Text {
+        x: 13px;
+        y: 7px;
+        width: parent.width - 26px;
+        height: parent.height - 7px;
+        text: root.control.label;
+        color: root.colors.muted;
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 13px;
+        y: 8px;
+        width: parent.width - 26px;
+        height: parent.height - 9px;
+        text: root.control.value;
+        color: root.colors.ink;
+        font-size: 16px;
+        selection-background-color: root.colors.brand-fill;
+        selection-foreground-color: root.colors.brand-ink;
+        input-type: root.numeric ? number : text;
+        vertical-alignment: center;
+        accessible-label: root.control.label;
+        edited => { root.edit(self.text); }
+    }
+}
+
+export component EntryEditor inherits Rectangle {
+    in property <ScreenColors> colors;
+    in property <string> heading: "Thêm giao dịch";
+    in property <string> source;
+    in property <string> status;
+    in property <string> allocation-status;
+    in property <[Line]> actions;
+    in property <[Control]> controls;
+    in property <bool> save-enabled: true;
+    in property <bool> pending: false;
+    in property <bool> income: false;
+    in property <bool> splitting: false;
+    in property <bool> animate-motion: false;
+    in property <color> primary: #ffc44d;
+    in property <length> left-inset: 0px;
+    in property <length> right-inset: 0px;
+    in property <length> top-inset: 0px;
+    in property <length> bottom-inset: 0px;
+    in property <int> date-year: 2026;
+    in property <int> date-month: 1;
+    in property <int> date-day: 1;
+    callback invoke(string);
+    callback field-change(string, string);
+    callback dismiss();
+
+    private property <string> category-target;
+    private property <string> selected-category;
+    private property <bool> opened: false;
+    private property <bool> confirm-delete;
+    private property <bool> calendar-open;
+    private property <bool> calendar-typing;
+    private property <int> calendar-year;
+    private property <int> calendar-month;
+    private property <int> calendar-day;
+    private property <string> typed-year;
+    private property <string> typed-month;
+    private property <string> typed-day;
+    private property <int> parsed-year: root.typed-year.to-float();
+    private property <int> parsed-month: root.typed-month.to-float();
+    private property <int> parsed-day: root.typed-day.to-float();
+    private property <bool> typed-date-valid: root.parsed-year > 0 && root.parsed-year <= 9999
+        && root.parsed-month > 0 && root.parsed-month <= 12
+        && root.parsed-day > 0 && root.parsed-day <= root.month-length(root.parsed-year, root.parsed-month)
+        && root.typed-year.to-float() == root.parsed-year && root.typed-month.to-float() == root.parsed-month
+        && root.typed-day.to-float() == root.parsed-day;
+    private property <[int]> days-before-month: [0,31,59,90,120,151,181,212,243,273,304,334];
+    private property <[int]> days-in-month: [31,28,31,30,31,30,31,31,30,31,30,31];
+    private property <bool> leap-year: root.is-leap-year(root.calendar-year);
+    private property <int> first-column: mod(365 * (root.calendar-year - 1)
+        + floor((root.calendar-year - 1) / 4) - floor((root.calendar-year - 1) / 100)
+        + floor((root.calendar-year - 1) / 400)
+        + root.days-before-month[root.calendar-month - 1]
+        + (root.leap-year && root.calendar-month > 2 ? 1 : 0), 7);
+    private property <int> last-day: root.month-length(root.calendar-year, root.calendar-month);
+    private property <length> safe-height: max(0px, root.height - root.top-inset - root.bottom-inset);
+    private property <length> safe-width: max(0px, root.width - root.left-inset - root.right-inset);
+    private property <length> dialog-width: min(max(0px, root.safe-width - (root.safe-width < 340px ? 24px : 48px)), 416px);
+    private property <color> fill-ink: root.primary.red * 0.2126 + root.primary.green * 0.7152 + root.primary.blue * 0.0722 > 125 ? #2b1a12 : #ffffff;
+
+    function close-foremost() {
+        if (root.confirm-delete) {
+            root.confirm-delete = false;
+        } else if (root.calendar-open) {
+            root.calendar-open = false;
+        } else if (root.category-target != "") {
+            root.category-target = "";
+        } else {
+            root.dismiss();
+        }
+    }
+
+    function open-calendar() {
+        root.calendar-year = root.date-year;
+        root.calendar-month = root.date-month;
+        root.calendar-day = root.date-day;
+        root.calendar-typing = false;
+        root.calendar-open = true;
+    }
+
+    function toggle-date-entry() {
+        if (root.calendar-typing) {
+            if (root.typed-date-valid) {
+                root.calendar-year = root.parsed-year;
+                root.calendar-month = root.parsed-month;
+                root.calendar-day = root.parsed-day;
+            }
+        } else {
+            root.typed-year = root.calendar-year;
+            root.typed-month = root.calendar-month;
+            root.typed-day = root.calendar-day > 0 ? "" + root.calendar-day : "";
+        }
+        root.calendar-typing = !root.calendar-typing;
+    }
+
+    function shift-month(delta: int) {
+        root.calendar-day = 0;
+        if (root.calendar-month + delta == 0) {
+            root.calendar-year -= 1;
+            root.calendar-month = 12;
+        } else if (root.calendar-month + delta == 13) {
+            root.calendar-year += 1;
+            root.calendar-month = 1;
+        } else {
+            root.calendar-month += delta;
+        }
+    }
+
+    pure function two-digits(value: int) -> string {
+        (value < 10 ? "0" : "") + value;
+    }
+
+    pure function is-leap-year(year: int) -> bool {
+        mod(year, 4) == 0 && (mod(year, 100) != 0 || mod(year, 400) == 0);
+    }
+
+    pure function month-length(year: int, month: int) -> int {
+        root.days-in-month[month - 1] + (month == 2 && root.is-leap-year(year) ? 1 : 0);
+    }
+
+    function apply-date() {
+        let year = root.calendar-typing ? root.parsed-year : root.calendar-year;
+        let month = root.calendar-typing ? root.parsed-month : root.calendar-month;
+        let day = root.calendar-typing ? root.parsed-day : root.calendar-day;
+        let year-prefix = year < 10 ? "000" : year < 100 ? "00" : year < 1000 ? "0" : "";
+        root.field-change("date", year-prefix + year + "-" + root.two-digits(month) + "-" + root.two-digits(day));
+        root.calendar-open = false;
+    }
+
+    background: #00000070;
+    opacity: root.opened || !root.animate-motion ? 1 : 0;
+    animate opacity { duration: root.animate-motion ? 160ms : 0ms; easing: ease-out; }
+    init => {
+        keyboard.focus();
+        root.opened = true;
+    }
+    keyboard := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-foremost();
+                return accept;
+            }
+            return reject;
+        }
+
+        TouchArea { clicked => { root.dismiss(); } }
+        panel := Rectangle {
+            x: root.left-inset + (root.safe-width - self.width) / 2;
+            y: root.top-inset + (root.safe-height - self.height) / 2;
+            width: root.dialog-width;
+            height: min(max(0px, root.safe-height - 20px), dialog-content.min-height - fields.min-height + editor-fields.min-height);
+            border-radius: 28px;
+            background: root.colors.surface;
+            accessible-role: form;
+            accessible-label: root.heading;
+            clip: true;
+            TouchArea {}
+            dialog-content := VerticalLayout {
+                padding-left: root.width < 340px ? 16px : 24px;
+                padding-right: root.width < 340px ? 16px : 24px;
+                padding-top: 17px;
+                padding-bottom: 15px;
+                spacing: 10px;
+
+                Text {
+                    text: root.heading;
+                    color: root.colors.ink;
+                    font-size: root.width < 340px ? 21px : 24px;
+                    font-weight: 600;
+                    min-height: 33px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                fields := ScrollView {
+                    min-height: 44px;
+                    preferred-height: editor-fields.min-height;
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, editor-fields.min-height);
+                    editor-fields := VerticalLayout {
+                        alignment: start;
+                        padding-top: 3px;
+                        padding-bottom: 4px;
+                        spacing: 9px;
+                        if root.source != "" : Text {
+                            text: "Nguồn · " + root.source;
+                            color: root.colors.muted;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                        }
+                        if root.status != "" : Text {
+                            text: root.status;
+                            color: root.colors.red;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            accessible-live-region: polite;
+                        }
+                        Text {
+                            text: "Loại giao dịch";
+                            color: root.colors.ink;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+                        HorizontalLayout {
+                            spacing: -1px;
+                            for choice[index] in ["INCOME", "EXPENSE"] : EditorButton {
+                                label: index == 0 ? "Thu" : "Chi";
+                                icon: index == 0 ? "income" : "expense";
+                                enabled: index != 0 || !root.splitting;
+                                selected: root.income == (index == 0);
+                                checkable: true;
+                                ink: self.selected ? root.colors.brand-ink : root.colors.ink;
+                                outline-color: root.colors.outline;
+                                fill-color: self.selected ? root.colors.brand-fill : transparent;
+                                press-color: root.colors.inset;
+                                border-top-left-radius: index == 0 ? self.height / 2 : 0px;
+                                border-bottom-left-radius: index == 0 ? self.height / 2 : 0px;
+                                border-top-right-radius: index == 0 ? 0px : self.height / 2;
+                                border-bottom-right-radius: index == 0 ? 0px : self.height / 2;
+                                horizontal-stretch: 1;
+                                activate => { root.invoke("kind:" + choice); }
+                            }
+                        }
+                        Text {
+                            text: root.income ? "Tiền nhận vào" : "Tiền trả ra";
+                            color: root.colors.muted;
+                            font-size: 12px;
+                        }
+                        VerticalLayout {
+                            for field in root.controls : VerticalLayout {
+                                if field.id == "amount" : EditorInput {
+                                    colors: root.colors;
+                                    control: { id: field.id, label: "Số tiền (₫)", value: field.value, hint: field.hint };
+                                    numeric: true;
+                                    edit(value) => { root.field-change(field.id, value); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            for action in root.actions : HorizontalLayout {
+                                horizontal-stretch: action.id.starts-with("amount:") ? 1 : 0;
+                                max-width: action.id.starts-with("amount:") ? 416px : 0px;
+                                if action.id.starts-with("amount:") : HorizontalLayout {
+                                    padding-left: 2px;
+                                    padding-right: 2px;
+                                    EditorButton {
+                                        label: action.title;
+                                        small: true;
+                                        ink: root.colors.brand-ink;
+                                        fill-color: root.colors.inset;
+                                        press-color: root.colors.brand-fill;
+                                        horizontal-stretch: 1;
+                                        activate => { root.invoke(action.id); }
+                                    }
+                                }
+                            }
+                        }
+                        EditorButton {
+                            label: "Ngày · " + root.two-digits(root.date-day) + "/" + root.two-digits(root.date-month) + "/" + root.date-year;
+                            icon: "calendar";
+                            ink: root.colors.brand-ink;
+                            outline-color: root.colors.outline;
+                            press-color: root.colors.inset;
+                            activate => { root.open-calendar(); }
+                        }
+                        VerticalLayout {
+                            for field in root.controls : VerticalLayout {
+                                if field.id == "note" : EditorInput {
+                                    colors: root.colors;
+                                    control: field;
+                                    edit(value) => { root.field-change(field.id, value); }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            if root.splitting : Text {
+                                text: "Chia theo danh mục";
+                                color: root.colors.ink;
+                                font-size: 14px;
+                                font-weight: 600;
+                                min-height: 24px;
+                            }
+                            for field in root.controls : VerticalLayout {
+                                if (!root.splitting && field.id == "category") || (root.splitting && field.id.starts-with("part-category:")) : VerticalLayout {
+                                    padding-bottom: root.splitting ? 5px : 0px;
+                                    EditorButton {
+                                        label: field.label + " · " + (field.value == "" ? "Chưa phân loại" : field.value);
+                                        icon: field.hint == "" ? "category" : field.hint;
+                                        ink: root.colors.brand-ink;
+                                        outline-color: root.colors.outline;
+                                        press-color: root.colors.inset;
+                                        activate => {
+                                            root.category-target = field.id;
+                                            root.selected-category = field.value;
+                                        }
+                                    }
+                                }
+                                if root.splitting && field.id.starts-with("part-amount:") : VerticalLayout {
+                                    padding-bottom: 8px;
+                                    EditorInput {
+                                        colors: root.colors;
+                                        control: field;
+                                        numeric: true;
+                                        edit(value) => { root.field-change(field.id, value); }
+                                    }
+                                    for action in root.actions : VerticalLayout {
+                                        if action.id.starts-with("remove-part:") && action.detail == field.id : EditorButton {
+                                            label: action.title;
+                                            align-start: true;
+                                            ink: root.colors.red;
+                                            press-color: root.colors.inset;
+                                            activate => { root.invoke(action.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            for action in root.actions : VerticalLayout {
+                                if action.id == "suggest-category" || action.id == "split-entry" : EditorButton {
+                                    label: action.title;
+                                    icon: action.icon;
+                                    align-start: true;
+                                    ink: root.colors.brand-ink;
+                                    press-color: root.colors.inset;
+                                    activate => { root.invoke(action.id); }
+                                }
+                            }
+                        }
+                        if root.allocation-status != "" : Text {
+                            text: root.allocation-status;
+                            color: root.save-enabled ? root.colors.muted : root.colors.red;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        if root.splitting : HorizontalLayout {
+                            for action in root.actions : HorizontalLayout {
+                                if action.id == "add-part" || action.id == "clear-parts" : EditorButton {
+                                    label: action.title;
+                                    align-start: true;
+                                    ink: root.colors.brand-ink;
+                                    press-color: root.colors.inset;
+                                    activate => { root.invoke(action.id); }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            for field in root.controls : VerticalLayout {
+                                if field.id == "tags" : EditorInput {
+                                    colors: root.colors;
+                                    control: { id: field.id, label: "Tag, cách nhau bằng dấu phẩy", value: field.value, hint: field.hint };
+                                    edit(value) => { root.field-change(field.id, value); }
+                                }
+                            }
+                            if tags-row.min-width > 0px : ScrollView {
+                                height: 42px;
+                                content-width: tags-content.min-width;
+                                content-height: self.visible-height;
+                                horizontal-scrollbar-policy: always-off;
+                                vertical-scrollbar-policy: always-off;
+                                tags-content := HorizontalLayout {
+                                    alignment: start;
+                                    for item in root.actions : HorizontalLayout {
+                                        if item.id.starts-with("tag:") : HorizontalLayout {
+                                            padding-right: 5px;
+                                            EditorButton {
+                                                min-width: item.title.character-count * 8px + 24px;
+                                                label: item.title;
+                                                selected: item.amount == "✓";
+                                                checkable: true;
+                                                ink: root.colors.brand-ink;
+                                                outline-color: root.colors.outline;
+                                                fill-color: self.selected ? root.colors.brand-fill : transparent;
+                                                press-color: root.colors.inset;
+                                                activate => { root.invoke(item.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            tags-row := HorizontalLayout {
+                                min-height: 0px;
+                                max-height: 0px;
+                                for item in root.actions : HorizontalLayout {
+                                    min-width: item.id.starts-with("tag:") ? 1px : 0px;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            for action in root.actions : VerticalLayout {
+                                if action.id == "duplicate-entry" || action.id == "delete-entry" || action.id == "toggle-pending" : EditorButton {
+                                    label: action.id == "duplicate-entry" ? "Sao chép giao dịch" : action.title;
+                                    align-start: true;
+                                    ink: action.id == "delete-entry" ? root.colors.red : root.colors.brand-ink;
+                                    press-color: root.colors.inset;
+                                    activate => {
+                                        if (action.id == "delete-entry") {
+                                            root.confirm-delete = true;
+                                        } else {
+                                            root.invoke(action.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    EditorButton {
+                        width: 67px;
+                        label: "Hủy";
+                        ink: root.colors.brand-ink;
+                        press-color: root.colors.inset;
+                        activate => { root.dismiss(); }
+                    }
+                    EditorButton {
+                        width: root.pending ? 95px : 68px;
+                        label: root.pending ? "Xác nhận" : "Lưu";
+                        enabled: root.save-enabled;
+                        ink: root.fill-ink;
+                        fill-color: root.primary;
+                        press-color: root.primary.mix(root.fill-ink, 12%);
+                        activate => { root.invoke("save-entry"); }
+                    }
+                }
+            }
+        }
+
+        if root.category-target != "" : EnterSurface {
+            motion-enabled: root.animate-motion;
+            background: #00000065;
+            TouchArea { clicked => { root.category-target = ""; } }
+            Rectangle {
+                x: root.left-inset + (root.safe-width - self.width) / 2;
+                y: root.top-inset + (root.safe-height - self.height) / 2 + parent.entry-offset;
+                width: root.dialog-width;
+                height: min(root.safe-height - 20px, category-list.min-height + 103px, 444px);
+                background: root.colors.surface;
+                border-radius: 24px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    Text { text: "Danh mục"; color: root.colors.ink; font-size: 22px; min-height: 30px; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-scrollbar-policy: always-off;
+                        vertical-scrollbar-policy: always-off;
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, category-list.min-height);
+                        category-list := VerticalLayout {
+                            alignment: start;
+                            for item in root.actions : VerticalLayout {
+                                if item.id.starts-with("category:") : EditorButton {
+                                    label: item.title;
+                                    icon: item.icon == "" ? "category" : item.icon;
+                                    selected: item.title == root.selected-category;
+                                    checkable: true;
+                                    align-start: true;
+                                    ink: self.selected ? root.colors.brand-ink : root.colors.ink;
+                                    fill-color: self.selected ? root.colors.brand-fill : transparent;
+                                    press-color: root.colors.inset;
+                                    activate => {
+                                        root.field-change(root.category-target, item.title);
+                                        root.category-target = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        EditorButton {
+                            width: 65px;
+                            label: "Hủy";
+                            ink: root.colors.brand-ink;
+                            press-color: root.colors.inset;
+                            activate => { root.category-target = ""; }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.calendar-open : EnterSurface {
+            motion-enabled: root.animate-motion;
+            background: #00000065;
+            TouchArea { clicked => { root.calendar-open = false; } }
+            Rectangle {
+                x: root.left-inset + (root.safe-width - self.width) / 2;
+                y: root.top-inset + (root.safe-height - self.height) / 2 + parent.entry-offset;
+                width: root.dialog-width;
+                height: min(max(0px, root.safe-height - 16px), calendar-content.min-height);
+                background: root.colors.surface;
+                border-radius: 24px;
+                clip: true;
+                TouchArea {}
+                ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    vertical-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: calendar-content.min-height;
+                    calendar-content := VerticalLayout {
+                        padding: 15px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            Text {
+                                text: root.calendar-typing ? "Nhập ngày trực tiếp" : "Chọn ngày";
+                                color: root.colors.ink;
+                                font-size: 22px;
+                                min-height: 29px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            EditorButton {
+                                width: 36px;
+                                min-height: 29px;
+                                shortcut-label: root.calendar-typing ? "Mở lịch" : "Nhập ngày trực tiếp";
+                                icon: root.calendar-typing ? "calendar" : "edit";
+                                small: true;
+                                ink: root.colors.brand-ink;
+                                press-color: root.colors.inset;
+                                activate => { root.toggle-date-entry(); }
+                            }
+                        }
+                        if root.calendar-typing : HorizontalLayout {
+                            spacing: 7px;
+                            EditorInput {
+                                colors: root.colors;
+                                control: { id: "calendar-day", label: "Ngày", value: root.typed-day, hint: "" };
+                                numeric: true;
+                                edit(value) => { root.typed-day = value; }
+                            }
+                            EditorInput {
+                                colors: root.colors;
+                                control: { id: "calendar-month", label: "Tháng", value: root.typed-month, hint: "" };
+                                numeric: true;
+                                edit(value) => { root.typed-month = value; }
+                            }
+                            EditorInput {
+                                colors: root.colors;
+                                control: { id: "calendar-year", label: "Năm", value: root.typed-year, hint: "" };
+                                numeric: true;
+                                edit(value) => { root.typed-year = value; }
+                            }
+                        }
+                        if !root.calendar-typing : HorizontalLayout {
+                            spacing: 3px;
+                            EditorButton {
+                                width: 36px;
+                                shortcut-label: "Tháng trước";
+                                icon: "previous";
+                                small: true;
+                                enabled: root.calendar-year > 1 || root.calendar-month > 1;
+                                ink: root.colors.brand-ink;
+                                press-color: root.colors.inset;
+                                activate => { root.shift-month(-1); }
+                            }
+                            Text {
+                                text: "Tháng " + root.calendar-month + " / " + root.calendar-year;
+                                color: root.colors.ink;
+                                font-size: 14px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            EditorButton {
+                                width: 36px;
+                                shortcut-label: "Tháng sau";
+                                icon: "next";
+                                small: true;
+                                enabled: root.calendar-year < 9999 || root.calendar-month < 12;
+                                ink: root.colors.brand-ink;
+                                press-color: root.colors.inset;
+                                activate => { root.shift-month(1); }
+                            }
+                        }
+                        if !root.calendar-typing : VerticalLayout {
+                            day-grid := Rectangle {
+                                property <int> weeks: Math.ceil((root.first-column + root.last-day) / 7);
+                                property <length> cell-width: self.width / 7;
+                                height: 24px + self.weeks * 36px;
+                                for label[col] in ["T2", "T3", "T4", "T5", "T6", "T7", "CN"] : Text {
+                                    x: col * day-grid.cell-width; y: 0px;
+                                    width: day-grid.cell-width; height: 24px;
+                                    text: label; color: root.colors.muted;
+                                    font-size: 12px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                for row in day-grid.weeks : Rectangle {
+                                    x: 0px; y: 24px + row * 36px;
+                                    width: day-grid.width; height: 36px;
+                                    for col in 7 : EditorButton {
+                                        private property <int> day: row * 7 + col + 1 - root.first-column;
+                                        private property <bool> in-month: self.day >= 1 && self.day <= root.last-day;
+                                        width: min(36px, day-grid.cell-width - 2px);
+                                        height: 34px; min-height: 34px;
+                                        x: (col + 0.5) * day-grid.cell-width - self.width / 2; y: 1px;
+                                        label: self.in-month ? self.day : "";
+                                        small: true;
+                                        enabled: self.in-month;
+                                        checkable: self.in-month;
+                                        selected: self.day == root.calendar-day && self.in-month;
+                                        ink: self.selected ? root.colors.brand-ink : root.colors.ink;
+                                        fill-color: self.selected ? root.colors.brand-fill : transparent;
+                                        press-color: root.colors.inset;
+                                        activate => { root.calendar-day = self.day; }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 6px;
+                            EditorButton {
+                                width: 65px;
+                                label: "Hủy";
+                                ink: root.colors.brand-ink;
+                                press-color: root.colors.inset;
+                                activate => { root.calendar-open = false; }
+                            }
+                            EditorButton {
+                                width: 72px;
+                                label: "Chọn";
+                                enabled: root.calendar-typing ? root.typed-date-valid : root.calendar-day > 0;
+                                ink: root.fill-ink;
+                                fill-color: root.primary;
+                                press-color: root.primary.mix(root.fill-ink, 12%);
+                                activate => { root.apply-date(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.confirm-delete : EnterSurface {
+            motion-enabled: root.animate-motion;
+            background: #00000065;
+            TouchArea { clicked => { root.confirm-delete = false; } }
+            Rectangle {
+                x: root.left-inset + (root.safe-width - self.width) / 2;
+                y: root.top-inset + (root.safe-height - self.height) / 2 + parent.entry-offset;
+                width: root.dialog-width;
+                height: delete-content.min-height;
+                background: root.colors.surface;
+                border-radius: 24px;
+                TouchArea {}
+                delete-content := VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    Text { text: "Xóa giao dịch?"; color: root.colors.ink; font-size: 22px; }
+                    Text {
+                        text: "Khoản này sẽ bị xóa khỏi lịch sử và báo cáo.";
+                        color: root.colors.muted;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 6px;
+                        EditorButton {
+                            width: 63px;
+                            label: "Hủy";
+                            ink: root.colors.brand-ink;
+                            press-color: root.colors.inset;
+                            activate => { root.confirm-delete = false; }
+                        }
+                        EditorButton {
+                            width: 65px;
+                            label: "Xóa";
+                            ink: root.colors.surface;
+                            fill-color: root.colors.red;
+                            press-color: root.colors.red.mix(root.colors.surface, 14%);
+                            activate => {
+                                root.confirm-delete = false;
+                                root.invoke("delete-entry");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

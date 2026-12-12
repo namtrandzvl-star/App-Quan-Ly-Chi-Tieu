@@ -1,0 +1,20 @@
+export global Motion {
+    in property <bool> enabled: true;
+}
+
+export component EnterSurface inherits Rectangle {
+    in property <bool> motion-enabled: Motion.enabled;
+    out property <length> entry-offset: root.motion-enabled && !root.entered ? 8px : 0px;
+    private property <bool> entered: false;
+    opacity: root.motion-enabled && !root.entered ? 0 : 1;
+    animate opacity, entry-offset {
+        duration: root.motion-enabled ? 180ms : 0ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    Timer {
+        interval: 1ms;
+        running: root.motion-enabled && !root.entered;
+        triggered => { root.entered = true; }
+    }
+}
