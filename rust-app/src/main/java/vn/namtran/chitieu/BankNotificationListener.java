@@ -4,20 +4,55 @@ import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 
 public final class BankNotificationListener extends NotificationListenerService {
+    private static final long FIRST_REBIND_DELAY_MS = 1_500;
+    private static final long LAST_REBIND_DELAY_MS = 6_000;
+    private static final long SNAPSHOT_RETRY_DELAY_MS = 750;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile BankNotificationListener active;
+    // Scheduled from the main thread and canceled as soon as Android connects the service.
+    private static Runnable pendingRebind;
 
     public static boolean isConnected() {
         return active != null;
     }
 
-    static void ensureConnected(Context context) {
-        if (active == null && AndroidBridge.notificationAccessEnabled()) {
+    private static boolean requestSystemRebind(Context context) {
+        if (active != null || !AndroidBridge.notificationAccessEnabled()) {
+            return false;
+        }
+        try {
             requestRebind(new ComponentName(context, BankNotificationListener.class));
+            return true;
+        } catch (SecurityException accessRevoked) {
+            // Access can change between checking it and the binder call.
+            return false;
+        }
+    }
+
+    private static void scheduleRebind(Context context, long delay) {
+        if (pendingRebind != null || active != null || delay > LAST_REBIND_DELAY_MS) {
+            return;
+        }
+        pendingRebind = () -> {
+            pendingRebind = null;
+            if (requestSystemRebind(context)) {
+                scheduleRebind(context, delay * 2);
+            }
+        };
+        MAIN.postDelayed(pendingRebind, delay);
+    }
+
+    private static void ensureConnected(Context context) {
+        Context application = context.getApplicationContext();
+        if (requestSystemRebind(application)) {
+            scheduleRebind(application, FIRST_REBIND_DELAY_MS);
         }
     }
 
@@ -25,23 +60,45 @@ public final class BankNotificationListener extends NotificationListenerService 
     public void onListenerConnected() {
         super.onListenerConnected();
         active = this;
-        scanActive(false);
+        if (pendingRebind != null) {
+            MAIN.removeCallbacks(pendingRebind);
+            pendingRebind = null;
+        }
+        if (!scanActive(false)) {
+            MAIN.postDelayed(() -> {
+                if (active == this) {
+                    scanActive(false);
+                }
+            }, SNAPSHOT_RETRY_DELAY_MS);
+        }
     }
 
     @Override
     public void onListenerDisconnected() {
-        if (active == this) {
-            active = null;
-        }
+        recoverConnection();
         super.onListenerDisconnected();
     }
 
     @Override
     public void onDestroy() {
+        recoverConnection();
+        super.onDestroy();
+    }
+
+    private void recoverConnection() {
         if (active == this) {
             active = null;
+            scheduleRebind(getApplicationContext(), FIRST_REBIND_DELAY_MS);
         }
-        super.onDestroy();
+    }
+
+    static void recoverNotifications(Context context) {
+        BankNotificationListener listener = active;
+        if (listener == null) {
+            ensureConnected(context);
+        } else {
+            listener.scanActive(false);
+        }
     }
 
     static void scan(Context context) {
@@ -54,9 +111,9 @@ public final class BankNotificationListener extends NotificationListenerService 
         listener.scanActive(true);
     }
 
-    private void scanActive(boolean showResult) {
+    private boolean scanActive(boolean showResult) {
         if (!AndroidBridge.notificationAccessEnabled()) {
-            return;
+            return false;
         }
         StatusBarNotification[] events;
         try {
@@ -68,7 +125,7 @@ public final class BankNotificationListener extends NotificationListenerService 
             if (showResult) {
                 AndroidBridge.showScanMessage("Android chưa trả về danh sách thông báo. Hãy thử lại.");
             }
-            return;
+            return false;
         }
         StatusBarNotification[] snapshot = events;
         AndroidBridge.runEvent(() -> {
@@ -84,6 +141,7 @@ public final class BankNotificationListener extends NotificationListenerService 
                         : "Tìm thấy " + imported + " giao dịch mới. Xem mục Cần xem lại.");
             }
         });
+        return true;
     }
 
     @Override
@@ -96,6 +154,10 @@ public final class BankNotificationListener extends NotificationListenerService 
     private boolean importEvent(StatusBarNotification event, boolean remind) {
         if (!isTracked(event) || !AndroidBridge.notificationAccessEnabled()
                 || (event.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+            return false;
+        }
+        // The Preview sample is kept available for testing the listener itself.
+        if (!getPackageName().equals(event.getPackageName()) && !AndroidBridge.backgroundAccessEnabled()) {
             return false;
         }
         Bundle extras = event.getNotification().extras;

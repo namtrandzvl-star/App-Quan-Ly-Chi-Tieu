@@ -44,7 +44,7 @@ public final class RustSmokeInstrumentation extends Instrumentation {
                 verifyNotificationImport();
                 verifyAlertChannels();
                 DocumentRequestTest.verify(getTargetContext());
-                result.putString("stream", "\nLive import, reconnect scan, duplicate and OTP rejection: PASS\n"
+                result.putString("stream", "\nBackground import, automatic reconnect scan, duplicate and OTP rejection: PASS\n"
                         + "Review, budget and recurring bill channels: PASS\nDocument request recovery: PASS\nRust smoke: PASS\n");
             }
             finish(Activity.RESULT_OK, result);
@@ -63,7 +63,7 @@ public final class RustSmokeInstrumentation extends Instrumentation {
         Intent launch = new Intent(Intent.ACTION_MAIN)
                 .setClassName(context.getPackageName(), "vn.namtran.chitieu.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivitySync(launch);
+        Activity launched = startActivitySync(launch);
         Class<?> bridge = context.getClassLoader().loadClass("vn.namtran.chitieu.AndroidBridge");
         boolean access = (boolean) bridge.getMethod("notificationAccessEnabled").invoke(null);
         if (!access) {
@@ -76,15 +76,23 @@ public final class RustSmokeInstrumentation extends Instrumentation {
         String liveReference = "LIVE" + reference;
         String recoveredReference = "REC" + reference;
         String otpReference = "OTP" + reference;
+        String expenseReference = "OUT" + reference;
         String liveFingerprint = fingerprint(context, liveReference);
         String recoveredFingerprint = fingerprint(context, recoveredReference);
         String otpFingerprint = fingerprint(context, otpReference);
+        String expenseFingerprint = fingerprint(context, expenseReference);
         var cancel = bridge.getMethod("cancelNotification", int.class);
         try {
+            runOnMainSync(launched::finishAndRemoveTask);
+            awaitDestroyed(launched);
             post(bridge, 92181, "Thông báo tài khoản",
                     "Biến động số dư: +27.861 VND. Số dư hiện tại: +900.000 VND. TK **7788. Mã GD: "
                             + liveReference);
-            awaitPending(context, liveFingerprint, 27_861);
+            awaitPending(context, liveFingerprint, "INCOME", 27_861);
+
+            post(bridge, 92184, "Thông báo tài khoản",
+                    "Biến động số dư: -65.000 VND. TK **7788. Mã GD: " + expenseReference);
+            awaitPending(context, expenseFingerprint, "EXPENSE", 65_000);
 
             var active = listener.getDeclaredField("active");
             active.setAccessible(true);
@@ -95,32 +103,44 @@ public final class RustSmokeInstrumentation extends Instrumentation {
             if (entryCount(context, recoveredFingerprint) != 0) {
                 throw new IllegalStateException("Unexpected import while the listener was disconnected");
             }
-            NotificationListenerService.requestRebind(new android.content.ComponentName(
-                    context.getPackageName(), listener.getName()));
-            awaitConnection(connected, true);
-            awaitPending(context, recoveredFingerprint, 28_543);
+            awaitConnection(connected, true, "Listener did not reconnect with the Activity closed");
+            awaitPending(context, recoveredFingerprint, "INCOME", 28_543);
 
             post(bridge, 92183, "OTP giao dịch", "Giao dịch +29.641 VND. TK **7788. Mã GD: " + otpReference);
             bridge.getMethod("scanBankNotifications").invoke(null);
             awaitEventQueue(bridge);
             if (entryCount(context, liveFingerprint) != 1
                     || entryCount(context, recoveredFingerprint) != 1
+                    || entryCount(context, expenseFingerprint) != 1
                     || entryCount(context, otpFingerprint) != 0) {
                 throw new IllegalStateException("Rescanning duplicated a transaction or imported an OTP");
             }
         } finally {
             try {
-                for (int id = 92181; id <= 92183; id++) {
+                for (int id = 92181; id <= 92184; id++) {
                     cancel.invoke(null, id);
                 }
                 awaitEventQueue(bridge);
             } finally {
-                removeFixtures(context, liveFingerprint, recoveredFingerprint, otpFingerprint);
+                removeFixtures(context, liveFingerprint, recoveredFingerprint, otpFingerprint, expenseFingerprint);
                 var refresh = bridge.getDeclaredMethod("nativeResume");
                 refresh.setAccessible(true);
                 refresh.invoke(null);
             }
         }
+    }
+
+    private void awaitDestroyed(Activity activity) {
+        var destroyed = new java.util.concurrent.atomic.AtomicBoolean();
+        long deadline = SystemClock.elapsedRealtime() + 12_000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runOnMainSync(() -> destroyed.set(activity.isDestroyed()));
+            if (destroyed.get()) {
+                return;
+            }
+            SystemClock.sleep(100);
+        }
+        throw new IllegalStateException("Test must close the app Activity before posting notifications");
     }
 
     private void awaitEventQueue(Class<?> bridge) throws Exception {
@@ -146,11 +166,11 @@ public final class RustSmokeInstrumentation extends Instrumentation {
         return hex.toString();
     }
 
-    private static void removeFixtures(Context context, String live, String recovered, String otp) {
+    private static void removeFixtures(Context context, String live, String recovered, String otp, String expense) {
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
                 context.getDatabasePath("chi-tieu.db").getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
-            db.delete("entries", "source = ? AND fingerprint IN (?, ?, ?)",
-                    new String[]{"Mô phỏng ngân hàng", live, recovered, otp});
+            db.delete("entries", "source = ? AND fingerprint IN (?, ?, ?, ?)",
+                    new String[]{"Mô phỏng ngân hàng", live, recovered, otp, expense});
         }
     }
 
@@ -164,6 +184,10 @@ public final class RustSmokeInstrumentation extends Instrumentation {
     }
 
     private static void awaitConnection(Method connected, boolean expected) throws Exception {
+        awaitConnection(connected, expected, "Unexpected notification listener connection state");
+    }
+
+    private static void awaitConnection(Method connected, boolean expected, String message) throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 12_000;
         while (SystemClock.elapsedRealtime() < deadline) {
             if ((boolean) connected.invoke(null) == expected) {
@@ -171,18 +195,18 @@ public final class RustSmokeInstrumentation extends Instrumentation {
             }
             SystemClock.sleep(150);
         }
-        throw new IllegalStateException("Unexpected notification listener connection state");
+        throw new IllegalStateException(message);
     }
 
-    private static void awaitPending(Context context, String fingerprint, int amount) {
+    private static void awaitPending(Context context, String fingerprint, String kind, int amount) {
         long deadline = SystemClock.elapsedRealtime() + 12_000;
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (pendingCount(context, fingerprint, amount) == 1) {
+            if (pendingCount(context, fingerprint, kind, amount) == 1) {
                 return;
             }
             SystemClock.sleep(150);
         }
-        throw new IllegalStateException("Expected exactly one new pending income entry");
+        throw new IllegalStateException("Expected exactly one pending " + kind + " entry");
     }
 
     private void verifyAlertChannels() throws Exception {
@@ -225,12 +249,12 @@ public final class RustSmokeInstrumentation extends Instrumentation {
         }
     }
 
-    private static long pendingCount(Context context, String fingerprint, int amount) {
+    private static long pendingCount(Context context, String fingerprint, String kind, int amount) {
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(
                 context.getDatabasePath("chi-tieu.db").getPath(), null, SQLiteDatabase.OPEN_READONLY)) {
             return DatabaseUtils.longForQuery(db,
-                    "SELECT COUNT(*) FROM entries WHERE fingerprint = ? AND type = 'INCOME' AND pending = 1 AND amount = ?",
-                    new String[]{fingerprint, Integer.toString(amount)});
+                    "SELECT COUNT(*) FROM entries WHERE fingerprint = ? AND type = ? AND pending = 1 AND amount = ?",
+                    new String[]{fingerprint, kind, Integer.toString(amount)});
         }
     }
 

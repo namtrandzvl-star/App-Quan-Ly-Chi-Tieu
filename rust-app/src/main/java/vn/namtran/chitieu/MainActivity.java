@@ -21,7 +21,7 @@ public final class MainActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        BankNotificationListener.ensureConnected(this);
+        BankNotificationListener.recoverNotifications(this);
         AndroidBridge.nativeResume();
     }
 

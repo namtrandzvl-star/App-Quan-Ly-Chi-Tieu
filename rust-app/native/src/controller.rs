@@ -227,6 +227,39 @@ impl App {
         self.status.clear();
     }
 
+    fn require_bank_access(&mut self) -> bool {
+        if !platform::has_access() {
+            self.status = "Cấp quyền đọc thông báo rồi quay lại.".into();
+            platform::notification_access();
+            return false;
+        }
+        if !platform::has_background_access() {
+            self.status = "Chọn Quản lý chi tiêu và đặt Không tối ưu pin.".into();
+            platform::background_access();
+            return false;
+        }
+        true
+    }
+
+    fn bank_permission_actions(&self, options: &mut Vec<Line>) {
+        let notifications = platform::has_access();
+        let background = platform::has_background_access();
+        for (id, title, detail, granted) in [
+            ("notification-access", "Quyền đọc thông báo", "", notifications),
+            ("background-access", "Cho phép chạy nền", "Không tối ưu pin", background),
+        ] {
+            options.push(line(id, title, detail, if granted { "Đã cấp" } else { "Chưa cấp" }));
+        }
+        for (key, label) in [("bankMb", "MB Bank"), ("bankVcb", "VCB Digibank")] {
+            let status = match (self.setting(key, "false") == "true", notifications && background) {
+                (false, _) => "Tắt",
+                (true, true) => "Bật",
+                (true, false) => "Chờ quyền",
+            };
+            options.push(line(&format!("toggle:{key}"), label, "", status));
+        }
+    }
+
     fn setting(&self, key: &str, default: &str) -> String {
         self.store
             .setting(key)
@@ -479,8 +512,15 @@ impl App {
                 },
             );
             let enabled = current != "true";
+            let bank_source = matches!(setting, "bankMb" | "bankVcb");
+            if bank_source && enabled && !self.require_bank_access() {
+                return Ok(());
+            }
             self.store
                 .set_setting(setting, if enabled { "true" } else { "false" })?;
+            if bank_source && enabled {
+                platform::recover_bank_notifications();
+            }
             if setting == "floating" {
                 platform::reconcile_alerts(&self.store);
                 if enabled && !platform::notifications_enabled() {
@@ -649,13 +689,11 @@ impl App {
                 }
             }
             "notification-access" => platform::notification_access(),
+            "background-access" => platform::background_access(),
             "scan-notifications" => {
-                if platform::has_access()
-                    && self.setting("bankMb", "false") != "true"
-                    && self.setting("bankVcb", "false") != "true"
-                {
+                if self.setting("bankMb", "false") != "true" && self.setting("bankVcb", "false") != "true" {
                     self.status = "Bật MB Bank hoặc VCB Digibank để quét thông báo.".into();
-                } else {
+                } else if self.require_bank_access() {
                     platform::scan_notifications();
                 }
             }
@@ -1471,22 +1509,13 @@ impl App {
                 ] {
                     add(&mut options, key, label);
                 }
-                for (key, label, default) in [
-                    ("bankMb", "MB Bank", "false"),
-                    ("bankVcb", "VCB Digibank", "false"),
-                    ("floating", "Thông báo nổi", "true"),
-                ] {
-                    options.push(line(
-                        &format!("toggle:{key}"),
-                        label,
-                        "",
-                        if self.setting(key, default) == "true" {
-                            "Bật"
-                        } else {
-                            "Tắt"
-                        },
-                    ));
-                }
+                self.bank_permission_actions(&mut options);
+                options.push(line(
+                    "toggle:floating",
+                    "Thông báo nổi",
+                    "",
+                    if self.setting("floating", "true") == "true" { "Bật" } else { "Tắt" },
+                ));
                 add(
                     &mut options,
                     "notification-settings",
@@ -1495,11 +1524,6 @@ impl App {
                 if !platform::notifications_enabled() {
                     add(&mut options, "notification-permission", "Cho phép app gửi thông báo");
                 }
-                add(
-                    &mut options,
-                    "notification-access",
-                    if platform::has_access() { "Quyền đọc thông báo · Đã cấp" } else { "Cấp quyền đọc thông báo" },
-                );
                 add(&mut options, "scan-notifications", "Quét thông báo đang hiển thị");
                 if platform::debug_sample_enabled() {
                     add(&mut options, "sample-notification", "Thêm thông báo mẫu");
@@ -1572,13 +1596,7 @@ impl App {
                 "Giao diện"
             }
             "bank" => {
-                subtitle = if platform::has_access() {
-                    "Đã có quyền đọc thông báo"
-                } else {
-                    "Cấp quyền để nhập giao dịch khi ứng dụng chạy nền"
-                }
-                .into();
-                add(&mut options, "notification-access", "Quyền đọc thông báo");
+                subtitle = "Cấp hai quyền bên dưới để tự động ghi giao dịch khi đóng app.".into();
                 add(
                     &mut options,
                     "notification-permission",
@@ -1592,22 +1610,13 @@ impl App {
                 if platform::debug_sample_enabled() {
                     add(&mut options, "sample-notification", "Gửi thông báo thử");
                 }
-                for (key, label, default) in [
-                    ("bankMb", "MB Bank", "false"),
-                    ("bankVcb", "VCB Digibank", "false"),
-                    ("floating", "Thông báo nổi", "true"),
-                ] {
-                    options.push(line(
-                        &format!("toggle:{key}"),
-                        label,
-                        "",
-                        if self.setting(key, default) == "true" {
-                            "Bật"
-                        } else {
-                            "Tắt"
-                        },
-                    ));
-                }
+                self.bank_permission_actions(&mut options);
+                options.push(line(
+                    "toggle:floating",
+                    "Thông báo nổi",
+                    "",
+                    if self.setting("floating", "true") == "true" { "Bật" } else { "Tắt" },
+                ));
                 "Thông báo ngân hàng"
             }
             "budgets" | "bills" | "rules" | "goals" => {

@@ -8,6 +8,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -20,6 +21,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.widget.Toast;
@@ -189,6 +191,29 @@ public final class AndroidBridge {
 
     public static boolean notificationsEnabled() {
         return app.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    public static boolean backgroundAccessEnabled() {
+        return app.getSystemService(PowerManager.class)
+                .isIgnoringBatteryOptimizations(app.getPackageName());
+    }
+
+    public static void openBackgroundAccess() {
+        MAIN.post(() -> {
+            if (activity == null) {
+                return;
+            }
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (ActivityNotFoundException unavailable) {
+                activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", app.getPackageName(), null)));
+            }
+        });
+    }
+
+    public static void recoverBankNotifications() {
+        MAIN.post(() -> BankNotificationListener.recoverNotifications(app));
     }
 
     public static void openNotificationAccess() {

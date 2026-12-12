@@ -216,6 +216,15 @@ mod android {
     pub fn has_access() -> bool {
         call_bool("notificationAccessEnabled")
     }
+    pub fn has_background_access() -> bool {
+        call_bool("backgroundAccessEnabled")
+    }
+    pub fn background_access() {
+        call_void("openBackgroundAccess");
+    }
+    pub fn recover_bank_notifications() {
+        call_void("recoverBankNotifications");
+    }
     pub fn launch_action() -> String {
         call_string("takeLaunchAction")
     }
@@ -633,6 +642,11 @@ mod desktop {
     pub fn launch_action() -> String {
         String::new()
     }
+    pub fn has_background_access() -> bool {
+        false
+    }
+    pub fn background_access() {}
+    pub fn recover_bank_notifications() {}
     pub fn notification_access() {}
     pub fn scan_notifications() {}
     pub fn notification_settings() {}

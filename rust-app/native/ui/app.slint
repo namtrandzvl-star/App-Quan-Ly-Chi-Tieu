@@ -603,7 +603,7 @@ component SettingsGroup inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 12px; padding-right: 8px; spacing: 8px;
                         Text { text: action.title; color: root.colors.brand-ink; font-size: 14px; font-weight: 500; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
-                        if action.amount != "" : VerticalLayout {
+                        if action.amount == "Bật" || action.amount == "Tắt" : VerticalLayout {
                             alignment: center;
                             Rectangle {
                                 height: 24px; width: 42px; border-radius: 12px;
@@ -615,6 +615,12 @@ component SettingsGroup inherits Rectangle {
                                     animate x { duration: Motion.enabled ? 110ms : 0ms; }
                                 }
                             }
+                        }
+                        if action.amount != "" && action.amount != "Bật" && action.amount != "Tắt" : Text {
+                            text: action.amount;
+                            color: root.colors.brand-ink;
+                            font-size: 13px;
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -1006,8 +1012,8 @@ export component ExpenseWindow inherits Window {
                         SettingsGroup { heading: "Quản lý tài chính"; keys: ["budgets","bills","statement","rules","goals","backup"];
                             actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
                         SettingsGroup { heading: "Thông báo ngân hàng";
-                            description: "Cấp quyền đọc thông báo và bật ngân hàng bạn dùng. Giao dịch tìm thấy được lưu trên máy ở mục Cần xem lại.";
-                            keys: ["notification-access", "toggle:bankMb", "toggle:bankVcb", "scan-notifications", "sample-notification"];
+                            description: "Cấp quyền đọc thông báo và cho phép chạy nền, rồi bật ngân hàng bạn dùng.";
+                            keys: ["notification-access", "background-access", "toggle:bankMb", "toggle:bankVcb", "scan-notifications", "sample-notification"];
                             actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
                         SettingsGroup { heading: "Danh mục"; keys: ["labels"]; actions: root.actions; colors: root.colors; choose(id) => { root.invoke(id); } }
                     }

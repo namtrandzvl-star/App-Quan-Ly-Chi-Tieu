@@ -13,6 +13,9 @@ public final class BillReminderReceiver extends BroadcastReceiver {
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             return;
         }
+        if (action != null) {
+            BankNotificationListener.recoverNotifications(context);
+        }
         PendingResult pending = goAsync();
         String filesDir = context.getFilesDir().getAbsolutePath();
         long billId = intent.getLongExtra(AndroidBridge.BILL_ID_EXTRA, 0);

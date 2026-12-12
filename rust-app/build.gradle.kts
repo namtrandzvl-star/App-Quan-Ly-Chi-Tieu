@@ -30,8 +30,8 @@ android {
         applicationId = "vn.namtran.chitieu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.2.19"
+        versionCode = 26
+        versionName = "0.2.20"
         testInstrumentationRunner = "vn.namtran.chitieu.RustSmokeInstrumentation"
         ndk.abiFilters.addAll(androidTargets.map { it.abi })
     }
